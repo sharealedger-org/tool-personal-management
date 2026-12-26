@@ -37,3 +37,9 @@ test('PKCE uses random state, S256 and no offline token; verifies callback',asyn
  assert.equal(session.token,'fake');assert.equal(cache.size,0);assert.ok(cleared);
  await assert.rejects(finishDropbox({url:redirectUri+'?code=fake&state=wrong',redirectUri,storage}),/did not match/);
 });
+test('create annual journal is add-only and verified, not overwrite',async()=>{
+ const m=mock();
+ await assert.rejects(m.store.create('2026'),/conflict/);
+ assert.deepEqual(m.files.get('/Journal-2026.md').bytes,m.initial);
+ const created=await m.store.create('2027');assert.equal(created.text,'# Journal 2027\n');
+});

@@ -17,5 +17,5 @@ export async function finishDropbox({url,redirectUri,storage=sessionStorage,fetc
  const r=await fetcher('https://api.dropboxapi.com/oauth2/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({code:q.get('code'),grant_type:'authorization_code',client_id:saved.clientId,redirect_uri:redirectUri,code_verifier:saved.verifier}),cache:'no-store',redirect:'error'});
  if(!r.ok)throw Error('Dropbox authorization exchange failed.');
  const data=await r.json();if(!data.access_token||!Number.isFinite(data.expires_in))throw Error('Dropbox returned an invalid session.');
- return {token:data.access_token,expiresAt:Date.now()+data.expires_in*1000};
+ return {clientId:saved.clientId,token:data.access_token,expiresAt:Date.now()+data.expires_in*1000};
 }

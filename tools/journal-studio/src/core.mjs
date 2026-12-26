@@ -1,3 +1,4 @@
+import {draftFingerprint,installmentMarker} from './recovery.mjs';
 const months=["January","February","March","April","May","June","July","August","September","October","November","December"];
 export class JournalError extends Error {constructor(message,status=400){super(message);this.status=status}}
 export function checkYear(year){if(typeof year!=="string"||!/^[1-9][0-9]{3}$/.test(year))throw new JournalError("Choose a four-digit annual journal year.");return year}
@@ -118,11 +119,23 @@ export function insertContinuation(original,v){
 export async function saveEntry({read,backup,write,verify},data){
  const v=validateEntry(data);
  const current=await read(v.year);
+ let marker;
+ if(data.installmentId!==undefined){
+  marker=installmentMarker(data.installmentId,await draftFingerprint(data));
+  const prefix="<!-- journal-studio:installment "+data.installmentId.toLowerCase()+" ";
+  if(current.text.includes(prefix)){
+   if(!current.text.includes(marker))throw new JournalError("An earlier version of this draft is already saved. Review the journal before creating another installment.",409);
+   return {rev:current.rev,text:current.text,record:current,bytes:current.bytes?.length??new TextEncoder().encode(current.text).length,alreadySaved:true,currentEntry:describeCurrentEntry(current.text,v.year)};
+  }
+  if(v.body.includes("<!-- journal-studio:installment "))throw new JournalError("Installment markers are managed by the editor.");
+  v.body+="\n\n"+marker;
+  v.entry=v.entry.trimEnd()+"\n\n"+marker+"\n";
+ }
  if(current.rev!==v.rev)throw new JournalError("Storage revision changed since opening. Refresh and review the file before saving.",409);
  const next=v.mode==="continue"?insertContinuation(current.text,v):insertEntry(current.text,v);
  const backupName=await backup(v.year,current.bytes??new TextEncoder().encode(current.text));
  const result=await write(v.year,new TextEncoder().encode(next),current.rev);
  const checked=await verify(v.year);
  if(checked.rev!==result.rev||checked.text!==next)throw new JournalError("Storage provider reported a write, but verification did not match. Inspect the current journal before another save; backup: "+backupName,409);
- return {rev:checked.rev,text:checked.text,bytes:checked.bytes?.length??new TextEncoder().encode(next).length,backup:backupName,currentEntry:describeCurrentEntry(checked.text,v.year)}
+ return {rev:checked.rev,text:checked.text,record:checked,bytes:checked.bytes?.length??new TextEncoder().encode(next).length,backup:backupName,currentEntry:describeCurrentEntry(checked.text,v.year)}
 }

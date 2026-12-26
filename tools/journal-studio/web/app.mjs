@@ -1,8 +1,10 @@
-import {saveEntry,describeCurrentEntry,checkYear} from '../src/core.mjs';
+import {saveEntry,describeCurrentEntry,checkYear,validateEntry} from '../src/core.mjs';
 import {memoryStore} from '../src/memory-store.mjs';
 import {sourceMaterial,insertAtWritingPoint,searchComposerJournal} from '../src/compose.mjs';
 import {dropboxStore} from '../src/dropbox.mjs';
 import {beginDropbox,finishDropbox} from '../src/oauth.mjs';
+import {encodeRecovery,parseRecovery,textDigest,draftFingerprint,installmentMarker} from '../src/recovery.mjs';
+import {parseCapture,captureWording} from '../src/capture.mjs';
 import {dropboxClientId} from './config.mjs';
 const $=id=>document.getElementById(id), show=(id,on)=>{$(id).hidden=!on}, say=(s,id='status')=>{$(id).textContent=s};
 const callback=location.origin+location.pathname;
@@ -10,10 +12,10 @@ const pad=n=>String(n).padStart(2,'0');
 const localDate=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const localTime=d=>pad(d.getHours())+':'+pad(d.getMinutes());
 const offset=d=>{const n=-d.getTimezoneOffset();return (n<0?'-':'+')+pad(Math.floor(Math.abs(n)/60))+':'+pad(Math.abs(n)%60)};
-let store,record,year,mode,kind,session,originalBytes,caret=0,busy=false,dirty=false,gps='';
+let store,record,year,mode,kind,session,originalBytes,caret=0,busy=false,dirty=false,gps='',baseHash='',draftRev='',installmentId='',attempted=false,pendingData=null,reviewed=null,requiresReview=false,remoteFolder='',restoredClock=null,captureId=null;
 $('year').value=new Date().getFullYear();$('appkey').value=dropboxClientId;$('callback').textContent=callback;
 $('dropboxNote').textContent=dropboxClientId?'Dropbox uses a temporary session.':'A Dropbox app key must be registered before this option can work. Sample and file modes work without Dropbox.';
-function setBusy(v){busy=v;for(const id of ['save','cancel','new','continue','close','connect','openRemote','demo','file'])$(id).disabled=v}
+function setBusy(v){busy=v;for(const id of ['save','cancel','new','continue','close','connect','openRemote','createRemote','disconnect','demo','file','restore','adopt','reviewLatest','reauth','downloadDraft'])$(id).disabled=v;for(const field of $('editor').querySelectorAll('input,textarea,button')){if(!['save','cancel','reviewLatest','reauth','downloadDraft','adopt','hideReview'].includes(field.id))field.disabled=v||!!pendingData||(field.id==='date'&&mode==='continue')}}
 function download(name,bytes){const u=URL.createObjectURL(new Blob([bytes],{type:'text/markdown;charset=utf-8'}));const a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),30000)}
 function node(tag,text,parent){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;parent.append(e);return e}
 // Deliberately limited Markdown renderer: no active HTML, external images or remote requests.
@@ -34,28 +36,87 @@ function render(text){
  $('markdown').textContent=text;
 }
 function refresh(){render(record.text);const current=describeCurrentEntry(record.text,year);$('current').textContent=current.title?'Latest: '+current.title:current.reason;$('continue').disabled=!current.canContinue||current.date!==localDate(new Date());$('continue').title=$('continue').disabled?'Only today’s clearly identified entry can be continued.':''}
-async function open(s,k,y){store=s;record=await s.read(y);year=y;kind=k;originalBytes=record.bytes.slice();show('setup',false);show('journal',true);show('exports',false);$('connection').textContent=k==='dropbox'?'Dropbox':k==='sample'?'Sample only':'Local file';say('Opened Journal-'+year+'.md');refresh()}
+async function open(s,k,y){const opened=await s.read(y);store=s;record=opened;year=y;kind=k;originalBytes=record.bytes.slice();remoteFolder=k==='dropbox'?$('folder').value.trim():'';show('setup',false);show('journal',true);show('exports',false);$('connection').textContent=k==='dropbox'?'Dropbox':k==='sample'?'Sample only':'Local file';say('Opened Journal-'+year+'.md');refresh()}
 function guarded(fn){return async(...args)=>{if(busy)return;setBusy(true);try{await fn(...args)}catch(e){say(e.message,$('editor').hidden?'status':'editStatus')}finally{setBusy(false);if(record&&!$('journal').hidden)refresh()}}}
 $('demo').onclick=guarded(async()=>{const y=checkYear(String($('year').value)),now=new Date();const date=now.getFullYear()===+y?now:new Date(+y,0,1,12);const d=localDate(date),title=new Intl.DateTimeFormat('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'}).format(date),month=new Intl.DateTimeFormat('en-US',{month:'long'}).format(date);await open(memoryStore({[y]:'# Journal '+y+'\n\n# '+month+', '+y+'\n\n## Entry: '+title+'\n\n| Date and time | Author |\n|---|---:|\n| '+title+' 8:00 AM (UTC+00:00) | Sample Author |\n\nA fictional morning walk and a quiet moment to reflect.\n'}),'sample',y)});
 $('file').onchange=guarded(async()=>{const f=$('file').files[0];if(!f)return;const m=f.name.match(/^Journal-(\d{4})\.md$/i),y=checkYear(m?.[1]||String($('year').value));const text=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await f.arrayBuffer());$('year').value=y;await open(memoryStore({[y]:text}),'file',y);$('file').value=''});
 $('connect').onclick=guarded(async()=>{location.assign(await beginDropbox({clientId:$('appkey').value.trim(),redirectUri:callback}))});
-$('openRemote').onclick=guarded(async()=>{if(!session||Date.now()>=session.expiresAt)throw Error('Reconnect to Dropbox.');await open(dropboxStore({token:session.token,folder:$('folder').value.trim()}),'dropbox',checkYear(String($('year').value)))});
-function editor(m){if(busy)return;$('editAuthor').value=$('author').value||(kind==='sample'?'Sample Author':'');
- mode=m;const now=new Date();$('date').value=localDate(now);if(m==='new'&&$('date').value.slice(0,4)!==year)$('date').value=year+'-01-01';$('date').disabled=m==='continue';$('time').value=localTime(now);$('location').value='';gps='';$('body').value='';$('source').value='';$('intro').value='';$('editTitle').textContent=m==='new'?'New entry':'Continue entry';show('stamp',m==='continue');if(m==='continue')$('body').value=makeStamp()+' ';show('editor',true);show('journal',false);show('setup',false);say('','editStatus');dirty=true;caret=$('body').value.length;$('body').focus();$('body').setSelectionRange(caret,caret)}
+function remoteStore(){if(!session||Date.now()>=session.expiresAt)throw Error('Reconnect to Dropbox.');return dropboxStore({token:session.token,folder:$('folder').value.trim()})}
+$('openRemote').onclick=guarded(async()=>{await open(remoteStore(),'dropbox',checkYear(String($('year').value)))});
+$('createRemote').onclick=guarded(async()=>{const y=checkYear(String($('year').value));if(!confirm('Create Journal-'+y+'.md in the selected Dropbox folder? An existing file will not be overwritten.'))return;const s=remoteStore();await s.create(y);await open(s,'dropbox',y)});
+$('disconnect').onclick=()=>{session=null;$('connection').textContent='Not connected';for(const id of ['openRemote','createRemote','disconnect'])show(id,false);say('Disconnected from this tab. Revoke app authorization in Dropbox if desired.')};
+async function editor(m){if(busy)return;const opening=record;setBusy(true);try{baseHash=await textDigest(opening.text)}finally{setBusy(false)};draftRev=opening.rev;installmentId=crypto.randomUUID();attempted=false;pendingData=null;requiresReview=false;restoredClock=null;reviewed=null;show('review',false);show('reviewLatest',false);show('reauth',false);$('editAuthor').value=$('author').value||(kind==='sample'?'Sample Author':'');
+ mode=m;const now=new Date();$('date').value=localDate(now);if(m==='new'&&$('date').value.slice(0,4)!==year)$('date').value=year+'-01-01';$('date').disabled=m==='continue';$('time').value=localTime(now);$('location').value='';gps='';$('body').value='';$('source').value='';captureId=null;$('intro').value='';$('brief').value='';$('aiDraft').value='';$('aiEngine').value='';$('editTitle').textContent=m==='new'?'New entry':'Continue entry';show('stamp',m==='continue');if(m==='continue')$('body').value=makeStamp()+' ';show('editor',true);show('journal',false);show('setup',false);say('','editStatus');dirty=true;caret=$('body').value.length;$('body').focus();$('body').setSelectionRange(caret,caret)}
 function makeStamp(){const [h,m]=$('time').value.split(':').map(Number),parts=[$('location').value.trim(),gps].filter(Boolean);return '('+(h%12||12)+':'+pad(m)+(h>=12?' PM':' AM')+(parts.length?' — '+parts.join('; '):'')+')'}
 function refreshStamp(){if(mode!=='continue')return;const b=$('body');b.value=b.value.replace(/^\([^\n]*?\)(?=\s|$)/,makeStamp());if(!b.value.startsWith('('))b.value=makeStamp()+' '+b.value}
-$('new').onclick=()=>editor('new');$('continue').onclick=()=>editor('continue');$('stamp').onclick=refreshStamp;$('location').onchange=()=>{if(mode==='continue'&&$('body').value.trim().match(/^\([^\n]*?\)$/))refreshStamp()};
+$('new').onclick=()=>editor('new').catch(e=>say(e.message));$('continue').onclick=()=>editor('continue').catch(e=>say(e.message));$('stamp').onclick=refreshStamp;$('location').onchange=()=>{if(mode==='continue'&&$('body').value.trim().match(/^\([^\n]*?\)$/))refreshStamp()};
 $('gps').onclick=()=>{if(!navigator.geolocation){say('GPS is unavailable. Enter a location manually.','editStatus');return}navigator.geolocation.getCurrentPosition(p=>{gps='GPS '+p.coords.latitude.toFixed(5)+', '+p.coords.longitude.toFixed(5);if(mode==='continue')refreshStamp();say(gps,'editStatus')},()=>say('GPS permission or position unavailable. Enter a place manually.','editStatus'),{timeout:10000,maximumAge:0})};
 $('body').addEventListener('input',()=>{dirty=true;caret=$('body').selectionStart});for(const ev of ['click','keyup','select','blur'])$('body').addEventListener(ev,()=>{caret=$('body').selectionStart});
 $('introCheck').onchange=()=>show('introField',$('introCheck').checked);
-$('insertSource').onclick=()=>{try{const insert=insertAtWritingPoint($('body').value,caret,sourceMaterial({wording:$('source').value,intro:$('intro').value,includeIntro:$('introCheck').checked,quote:$('quote').checked}));$('body').value=insert.text;caret=insert.caret;$('insert').open=false;$('body').focus();$('body').setSelectionRange(caret,caret);dirty=true}catch(e){say(e.message,'editStatus')}};
-$('find').onclick=()=>{const r=$('results');r.replaceChildren();for(const hit of searchComposerJournal(record.text,$('search').value)){const b=node('button',hit.heading+' — '+hit.quote.slice(0,160),r);b.onclick=()=>{$('source').value=hit.quote}}if(!r.children.length)node('p','No matches.',r)};
-$('save').onclick=guarded(async()=>{const date=$('date').value,time=$('time').value,d=new Date(date+'T'+time+':00');const data={year,author:$('editAuthor').value,rev:record.rev,date,time,offset:offset(d),zone:Intl.DateTimeFormat().resolvedOptions().timeZone,body:$('body').value,location:[$('location').value.trim(),gps].filter(Boolean).join('; '),mode,editableContinuation:mode==='continue'};const updated=await saveEntry(store,data);record=await store.read(year);if(kind!=='sample')$('author').value=$('editAuthor').value;dirty=false;show('editor',false);show('journal',true);say(kind==='dropbox'?'Saved and verified. Backup: '+updated.backup:kind==='sample'?'Sample updated in this tab. Nothing was written to your journal.':'Edited file ready for download. Original file unchanged.');show('exports',kind==='file');refresh()});
-$('cancel').onclick=()=>{if(dirty&&!confirm('Discard this unsaved entry?'))return;dirty=false;show('editor',false);show('journal',true);refresh();say('Entry canceled. Journal unchanged.')};
+$('insertSource').onclick=()=>{try{const insert=insertAtWritingPoint($('body').value,caret,sourceMaterial({wording:$('source').value,intro:$('intro').value,includeIntro:$('introCheck').checked,quote:$('quote').checked,captureId}));$('body').value=insert.text;caret=insert.caret;$('insert').open=false;$('body').focus();$('body').setSelectionRange(caret,caret);dirty=true}catch(e){say(e.message,'editStatus')}};
+$('find').onclick=()=>{const r=$('results');r.replaceChildren();for(const hit of searchComposerJournal(record.text,$('search').value)){const b=node('button',hit.heading+' — '+hit.quote.slice(0,160),r);b.onclick=()=>{$('source').value=hit.quote;captureId=null}}if(!r.children.length)node('p','No matches.',r)};
+function draftData(){
+ const date=$('date').value,time=$('time').value,d=new Date(date+'T'+time+':00');
+ const clock=restoredClock&&restoredClock.date===date&&restoredClock.time===time?restoredClock:{offset:offset(d),zone:Intl.DateTimeFormat().resolvedOptions().timeZone};
+ return {year,author:$('editAuthor').value,rev:draftRev,date,time,offset:clock.offset,zone:clock.zone,body:$('body').value,location:[$('location').value.trim(),gps].filter(Boolean).join('; '),mode,editableContinuation:mode==='continue',installmentId};
+}
+function recoveryText(){return encodeRecovery({kind,folder:remoteFolder,baseHash,data:pendingData||draftData(),attempted})}
+function saveRecovery(){download('Journal-'+year+'-draft-recovery.json',recoveryText())}
+$('downloadDraft').onclick=guarded(async()=>{saveRecovery();say('Recovery file downloaded. It contains private draft wording, not your entire journal. Keep it private.','editStatus')});
+$('restore').onchange=async()=>{const f=$('restore').files[0];$('restore').value='';if(!f||busy)return;try{
+ const r=parseRecovery(await f.text()),d=r.draft;
+ if(r.kind!==kind||d.year!==year||r.folder!==remoteFolder)throw Error('Open the same journal and storage folder before recovering this draft.');
+ await editor(d.mode);baseHash=r.baseHash;draftRev=d.rev;installmentId=d.installmentId;attempted=r.attempted;pendingData=r.attempted?d:null;restoredClock=d;
+ $('editAuthor').value=d.author;$('date').value=d.date;$('time').value=d.time;$('location').value=d.location||'';$('body').value=d.body;
+ caret=$('body').value.length;requiresReview=await textDigest(record.text)!==baseHash||record.rev!==draftRev;
+ show('reviewLatest',requiresReview||attempted);show('reauth',kind==='dropbox');setBusy(false);
+ say(requiresReview?'Draft recovered. Review the current journal or check whether the earlier save succeeded before retrying.':attempted?'Draft recovered from an unresolved save. Retry the same wording or review the latest journal.':'Draft recovered. Review the wording before saving.','editStatus');
+ }catch(e){say(e.message,$('editor').hidden?'status':'editStatus')}};
+function finishSave(updated){
+ record=updated.record;if(!record)throw Error('Save result missing verified record. Reopen before another save.');
+ if(kind!=='sample')$('author').value=$('editAuthor').value;dirty=false;pendingData=null;attempted=false;requiresReview=false;show('review',false);show('editor',false);show('journal',true);
+ say(updated.alreadySaved?'This installment was already saved. No duplicate was written.':kind==='dropbox'?'Saved and verified. Backup: '+updated.backup:kind==='sample'?'Sample updated in this tab. Nothing was written to your journal.':'Edited file ready for download. Original file unchanged.');show('exports',kind==='file');refresh();
+}
+$('save').onclick=guarded(async()=>{
+ const data=draftData();
+ if(pendingData&&await draftFingerprint(data)!==await draftFingerprint(pendingData))throw Error('The previous save is unresolved. Review the latest journal before changing this draft or retry with its original wording.');
+ if(requiresReview)throw Error('Review the latest journal before saving this recovered draft.');
+ validateEntry(data);
+ // Freeze an attempted installment so an ambiguous network response cannot be followed by a different payload with the same ID.
+ pendingData=data;attempted=true;
+ try{const updated=await saveEntry(store,data);finishSave(updated)}
+ catch(e){show('reviewLatest',true);show('reauth',kind==='dropbox');say(e.message+' Your draft is still here. Retry the same wording, review the latest journal, or download a recovery copy.','editStatus')}
+});
+$('reviewLatest').onclick=guarded(async()=>{
+ const latest=await store.read(year),data=pendingData||draftData(),fingerprint=await draftFingerprint(data);
+ if(latest.text.includes(installmentMarker(data.installmentId,fingerprint))){finishSave({record:latest,alreadySaved:true});return}
+ if(latest.text.includes('<!-- journal-studio:installment '+data.installmentId+' '))throw Error('A different version of this installment is present. Review it manually; no write was made.');
+ reviewed=latest;$('latest').textContent=latest.text;show('review',true);
+ say('Review the current contents. No journal update has been made by reviewing.','editStatus');
+});
+$('adopt').onclick=guarded(async()=>{
+ if(!reviewed)return;
+ const current=describeCurrentEntry(reviewed.text,year);
+ if(mode==='continue'&&(!current.canContinue||current.date!==$('date').value))throw Error('The current entry is different or no longer editable. Download the draft and begin a new entry manually.');
+ if(mode==='new'&&current.date===$('date').value&&reviewed.rev!==draftRev)throw Error('An entry now exists for this date. Download the draft and choose Continue entry rather than creating a duplicate.');
+ record=reviewed;draftRev=record.rev;baseHash=await textDigest(record.text);pendingData=null;attempted=false;requiresReview=false;reviewed=null;show('review',false);say('Latest revision selected. Review your draft and tap Save entry to apply it.','editStatus');
+});
+$('hideReview').onclick=()=>show('review',false);
+$('reauth').onclick=guarded(async()=>{
+ // Never silently persist journal drafts in the shared github.io origin.
+ if(!confirm('Reconnect opens Dropbox and leaves this page. Download a recovery draft now, then confirm you have saved it in Files before continuing.'))return;
+ saveRecovery();say('Recovery file created. Check Files, then reconnect from the journal home page.','editStatus');
+ if(!confirm('Have you saved the recovery file? Continue to Dropbox authorization?'))return;
+ const url=await beginDropbox({clientId:$('appkey').value.trim(),redirectUri:callback});dirty=false;location.assign(url);
+});
+$('cancel').onclick=()=>{if(dirty&&!confirm('Discard this unsaved entry?'))return;dirty=false;pendingData=null;show('editor',false);show('journal',true);refresh();say(attempted?'Draft closed. An earlier save attempt was not verified; reopen and inspect the journal.':'Entry canceled. Journal unchanged.')};
 $('close').onclick=()=>{if(kind==='file'&&!$('exports').hidden&&!confirm('Close? Make sure you downloaded the updated journal.'))return;record=store=originalBytes=null;dirty=false;show('journal',false);show('exports',false);show('setup',true);$('connection').textContent=session?'Dropbox connected':'Not connected';say('Journal closed.')};
 $('formatted').onclick=()=>{show('read',true);show('markdown',false);$('formatted').setAttribute('aria-pressed','true');$('raw').setAttribute('aria-pressed','false')};
 $('raw').onclick=()=>{show('read',false);show('markdown',true);$('formatted').setAttribute('aria-pressed','false');$('raw').setAttribute('aria-pressed','true')};
 $('backupDownload').onclick=()=>download('Journal-'+year+'.original-backup.md',originalBytes);
 $('updatedDownload').onclick=()=>download('Journal-'+year+'.md',record.bytes);
+$('sourceFile').onchange=guarded(async()=>{const f=$('sourceFile').files[0];if(f){if(f.size>180000)throw Error('Source file is too large.');const text=await f.text();if(f.name.endsWith('.json')){const c=parseCapture(text);$('source').value=captureWording(c);captureId=c.id}else{$('source').value=text;captureId=null}$('sourceFile').value=''}});
+$('copyBrief').onclick=guarded(async()=>{const notes=$('brief').value.trim();if(!notes)throw Error('Enter what you want the AI to cover.');await navigator.clipboard.writeText('Draft a personal journal installment in Markdown using only H3 or lower headings. Do not invent facts, quotations or sources. Clearly identify uncertain information. Return draft wording for my review, not a certification. Notes:\n'+notes);say('Draft instructions copied. Paste them into the AI engine of your choice.','editStatus')});
+$('insertAI').onclick=()=>{try{const engine=$('aiEngine').value.trim();if(!engine||/[\r\n]/.test(engine))throw Error('Name the AI engine that drafted the wording.');const wording=$('aiDraft').value;if(!wording.trim())throw Error('Paste the reviewed draft.');const material=sourceMaterial({wording:'**AI-assisted draft — '+engine.replace(/[\\*_[\]<>]/g,'\\$&')+'**\n\n'+wording,quote:false});const result=insertAtWritingPoint($('body').value,caret,material);$('body').value=result.text;caret=result.caret;$('body').focus();$('body').setSelectionRange(caret,caret)}catch(e){say(e.message,'editStatus')}};
 addEventListener('beforeunload',e=>{if(dirty||kind==='file'&&record&&!$('exports').hidden){e.preventDefault();e.returnValue=''}});
-try{session=await finishDropbox({url:location.href,redirectUri:callback,clear:()=>history.replaceState(null,'',callback)});if(session){$('connection').textContent='Dropbox connected';show('openRemote',true);$('openRemote').closest('details').open=true;say('Dropbox connected. Choose year, author and folder, then open.')}}catch(e){say(e.message)}
+try{session=await finishDropbox({url:location.href,redirectUri:callback,clear:()=>history.replaceState(null,'',callback)});if(session){$('connection').textContent='Dropbox connected';$('appkey').value=session.clientId||dropboxClientId;for(const id of ['openRemote','createRemote','disconnect'])show(id,true);$('openRemote').closest('details').open=true;say('Dropbox connected. Choose year, author and folder, then open.')}}catch(e){say(e.message)}

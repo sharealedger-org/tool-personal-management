@@ -1,6 +1,5 @@
 import {checkYear,JournalError} from './core.mjs';
 const base='https://content.dropboxapi.com/2/files/';
-const encoder=new TextEncoder();
 const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
 function apiArg(value){return JSON.stringify(value).replace(/[\u007f-\uffff]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'))}
 export function dropboxStore({token,folder='',fetcher=fetch,random=()=>crypto.randomUUID()}){
@@ -25,7 +24,7 @@ export function dropboxStore({token,folder='',fetcher=fetch,random=()=>crypto.ra
   const r=await request('upload',{path:p,mode,autorename:false,strict_conflict:true,mute:true},bytes);
   const meta=await r.json();if(!meta.rev)throw Error('Dropbox returned no write revision. Inspect the file before retrying.');return {rev:meta.rev};
  }
- return {read,verify:read,backup:async(y,bytes)=>{
+ return {read,verify:read,create:async y=>{const bytes=new TextEncoder().encode('# Journal '+checkYear(y)+'\n');const created=await upload(path(y),bytes,'add');const checked=await read(y);if(checked.rev!==created.rev||checked.text!==decoder.decode(bytes))throw Error('Creation could not be verified. Reopen the annual file before retrying.');return checked;},backup:async(y,bytes)=>{
   const p=path(y).replace(/\.md$/,'')+'.backup-'+new Date().toISOString().replace(/[:.]/g,'-')+'-'+random()+'.md';
   await upload(p,bytes,'add');return p;
  },write:(y,bytes,rev)=>upload(path(y),bytes,{'.tag':'update',update:rev})};
