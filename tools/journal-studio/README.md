@@ -1,5 +1,5 @@
 # Journal Studio — portable reference extraction
-Pre-release reference extraction for Sharealedger review. Not a deployed application or a production release.
+Working browser-only pilot for Sharealedger review. Not a production release.
 
 ## Run
 Node.js 20+; no external dependencies.
@@ -14,8 +14,14 @@ node --test test/*.mjs
 - src/draft.mjs — optional injected AI adapter returning review-required wording. No save or storage access. Source claims remain unverified until reviewed.
 - test/ — fictional regression and portability cases.
 
-The application-specific Markdown convention is a starting point, not a normative shared ledger standard. It currently supports English month/weekday headings, current-entry changes only, and explicit continuation stamps. This extraction is independent of ChatGPT Sites, Dropbox, and a particular AI model. It is not a full standalone app: no web UI, durable storage, account authentication, capture inbox service, Mac access, or live provider integration. Durable local and remote bindings must supply actual conditional writes and backup semantics; retries and annual certification need further design. No private data or runtime configuration included.
+The application-specific Markdown convention is a starting point, not a normative shared ledger standard. It currently supports English month/weekday headings, current-entry changes only, and explicit continuation stamps. This extraction is independent of ChatGPT Sites, Dropbox, and a particular AI model. The browser pilot adds a web UI, local file exchange, and an optional Dropbox adapter; live provider integration is not yet verified. No capture inbox service or Mac access is included. Durable local and remote bindings must supply actual conditional writes and backup semantics; retries and annual certification need further design. No private data or runtime configuration included.
 
-## Specification and license
+## Repository placement
+Specification review: Sharealedger spec-conceptual-model, branch journal-studio-generalization, projects/shared-storage/personal-journal-portability.md. Existing conceptual repo is not the distribution home for app code. Avoid a new repo per app; decide a coherent shared tools repository when appropriate. Sharealedger's code license is Apache 2.0.
 
-See the [design proposal](https://github.com/sharealedger-org/spec-conceptual-model/pull/1) in Sharealedger's conceptual-model repository. This module is licensed under [Apache 2.0](../../LICENSE).
+## Browser-only pilot
+Serve this directory with a static HTTP server (for example, `python -m http.server 8000`) and open `/web/`. The browser UI needs no backend, build pipeline, AI account, or dependencies. Sample mode is fictional and ephemeral. File mode opens UTF-8 Markdown, creates an in-memory exact backup, and offers separate downloads; it cannot silently replace the original file. Keep both downloads. The reader supports basic Markdown; links are shown as text and remote images/HTML are not loaded.
+
+Dropbox is an optional direct browser storage adapter, using OAuth authorization code with PKCE and short-lived in-memory access tokens. Register a Dropbox app, preferably with App Folder access for new journals, and the exact displayed HTTPS redirect URL. The developer may configure the public client ID (not a secret). An existing journal outside an App Folder requires a separately authorized Full Dropbox app or manual file mode. The app requests file read/write and metadata read scopes; it only constructs annual journal and backup paths within the chosen folder. Dropbox imposes the real authorization boundary. Create an annual journal file beforehand, e.g. `# Journal 2026` in Journal-2026.md. Reconnect after token expiry or tab closure. There is no server-side credential storage, analytics or external rendering service. Actual Dropbox browser authorization and CORS behavior require a live integration test before production use. Local tests use a fake provider only.
+
+To host on GitHub Pages, serve the repository root and link to `tools/journal-studio/web/`. Keep private data and secrets outside this repository. This pilot does not yet implement capture inbox, Mac messages enrichment, AI generation, automatic city lookup, or annual certification.

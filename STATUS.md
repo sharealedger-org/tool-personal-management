@@ -15,3 +15,9 @@ The first portable extraction replaces the private prototype's hardcoded author,
 5. Verify export/import and equivalence across independent durable storage bindings before claiming interoperability.
 
 Future tools may share infrastructure in this repository; no commitment to build them yet. The current private prototype is unchanged and must remain operational.
+
+## 2026-12-26 — browser-only pilot
+
+Branch: journal-browser-pilot. Added dependency-free responsive static UI, sample journal, local file import and explicit backup/updated downloads, editable continuation stamp, formatted/raw reader, author and location fields, GPS (permission required), source insertion and journal search. Dropbox adapter uses short-lived PKCE browser sessions; it never stores tokens persistently. No client ID or live settings included. Conditional revision updates and exact-byte backup tested against a mock provider. 25 synthetic Node tests passed. A local browser smoke test was attempted but the installed Chromium executable is missing its binary; real browser and iPhone tests remain outstanding. No live Dropbox write tested. Capture inbox, message enrichment, AI workflow, city resolution and certification remain deferred. No dedicated backend planned unless a concrete need develops. Existing private prototype untouched.
+
+Next: review browser UI on GitHub Pages; register public Dropbox app ID and callback; validate direct CORS, OAuth and save/backup against a disposable authorized test file. Assess session expiry UX. Do not migrate private records to Git.
