@@ -11,5 +11,6 @@ export function makeCapture({id,text,sender='',originalTime='',context='',captur
 }
 export function newCaptureId(){return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(18)))).replace(/\+/g,'-').replace(/\//g,'_')}
 export function parseCapture(input){if(typeof input!=='string'||input.length>180000)throw Error('Capture too large.');let obj;try{obj=JSON.parse(input)}catch{throw Error('Invalid capture file.')}if(obj?.format!=='journal-studio-capture-v1')throw Error('Unsupported capture format.');return makeCapture(obj)}
-export function captureWording(c){const meta=[c.sender&&'Sender: '+c.sender,c.originalTime&&'Original time: '+c.originalTime,c.context&&'Context: '+c.context].filter(Boolean);return [...meta,c.text].join('\n\n')}
+export function captureMetadata(c){return [c.sender&&'Sender: '+c.sender,c.originalTime&&'Original time: '+c.originalTime,c.context&&'Context: '+c.context].filter(Boolean).join('\n\n')}
+export function captureWording(c){return [captureMetadata(c),c.text].filter(Boolean).join('\n\n')}
 export function captureFromFragment(hash){const q=new URLSearchParams(hash.replace(/^#/,''));return bounded(q.get('text')||'',120000,'source text')}

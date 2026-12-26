@@ -34,7 +34,7 @@ test('PKCE uses random state, S256 and no offline token; verifies callback',asyn
  assert.equal(u.searchParams.get('code_challenge_method'),'S256');assert.equal(u.searchParams.get('token_access_type'),'online');assert.ok(!u.searchParams.has('client_secret'));
  let cleared=false;
  const session=await finishDropbox({url:redirectUri+'?code=fake&state='+u.searchParams.get('state'),redirectUri,storage,clear:()=>{cleared=true},fetcher:async(url,o)=>{assert.ok(o.body.get('code_verifier'));assert.ok(!o.body.has('client_secret'));return Response.json({access_token:'fake',expires_in:3600})}});
- assert.equal(session.token,'fake');assert.equal(cache.size,0);assert.ok(cleared);
+ assert.equal(session.token,'fake');assert.deepEqual([...cache.values()],['public_app_key']);assert.ok(cleared);
  await assert.rejects(finishDropbox({url:redirectUri+'?code=fake&state=wrong',redirectUri,storage}),/did not match/);
 });
 test('create annual journal is add-only and verified, not overwrite',async()=>{

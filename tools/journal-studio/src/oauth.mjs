@@ -1,8 +1,12 @@
 // Browser-only OAuth: no client secret, persistent access token or refresh token.
 const key='journal-studio-oauth-v1';
+const publicKey='sharealedger-journal-studio-public-client-v1';
+export function rememberedClient(storage=sessionStorage){try{const v=storage.getItem(publicKey)||'';return /^[A-Za-z0-9_-]{6,100}$/.test(v)?v:''}catch{return ''}}
+export function forgetClient(storage=sessionStorage){try{storage.removeItem(publicKey)}catch{}}
 function b64(bytes){return btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
 export async function beginDropbox({clientId,redirectUri,storage=sessionStorage,crypt=crypto}){
  if(!/^[A-Za-z0-9_-]{6,100}$/.test(clientId))throw Error('Configure a Dropbox app key first.');
+ storage.setItem(publicKey,clientId);
  const verifier=b64(crypt.getRandomValues(new Uint8Array(48))),state=b64(crypt.getRandomValues(new Uint8Array(32)));
  const challenge=b64(new Uint8Array(await crypt.subtle.digest('SHA-256',new TextEncoder().encode(verifier))));
  storage.setItem(key,JSON.stringify({verifier,state,clientId,redirectUri,created:Date.now()}));
