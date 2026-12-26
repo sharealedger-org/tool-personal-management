@@ -64,3 +64,16 @@ test('setup fragment accepts only public client identifier',async()=>{
  assert.equal(clientFromFragment('#client=https%3A%2F%2Fexample.test'),'');
  assert.equal(clientFromFragment('#text=private'),'');
 });
+test('scripture lookup resolves official Gospel Library links without fetching private data',async()=>{
+ const {scriptureReference}=await import('../src/scripture.mjs');
+ assert.deepEqual(scriptureReference('Moroni 7:45–48'),{reference:'Moroni 7:45–48',url:'https://www.churchofjesuschrist.org/study/scriptures/bofm/moro/7?lang=eng&id=p45-p48#p45'});
+ assert.match(scriptureReference('1 Nephi 3:7').url,/bofm\/1-ne\/3\?lang=eng&id=p7#p7$/);
+ assert.match(scriptureReference('D&C 121:41-42').url,/dc-testament\/dc\/121\?/);
+ assert.equal(scriptureReference('faith and hope'),null);
+ assert.equal(scriptureReference('John 3:18-16'),null);
+});
+test('private recovery preserves pending insertion and AI fields but not extra tokens',async()=>{
+ const {encodeRecovery,parseRecovery}=await import('../src/recovery.mjs');
+ const r=parseRecovery(encodeRecovery({kind:'dropbox',folder:'/Journal',baseHash:'a'.repeat(64),data:{...entry,mode:'new',installmentId:'11111111-1111-4111-8111-111111111111'},working:{brief:'A note',source:'A quote',scripture:'Moroni 7:45',caret:22,quote:true,token:'secret'}}));
+ assert.equal(r.working.brief,'A note');assert.equal(r.working.source,'A quote');assert.equal(r.working.caret,22);assert.equal(r.working.token,undefined);
+});
