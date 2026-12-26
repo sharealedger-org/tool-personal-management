@@ -2,7 +2,7 @@ import {saveEntry,describeCurrentEntry,checkYear,validateEntry} from '../src/cor
 import {memoryStore} from '../src/memory-store.mjs';
 import {sourceMaterial,insertAtWritingPoint,searchComposerJournal} from '../src/compose.mjs';
 import {dropboxStore} from '../src/dropbox.mjs';
-import {beginDropbox,finishDropbox,rememberedClient,forgetClient} from '../src/oauth.mjs';
+import {beginDropbox,finishDropbox,rememberedClient,forgetClient,clientFromFragment} from '../src/oauth.mjs';
 import {encodeRecovery,parseRecovery,textDigest,draftFingerprint,installmentMarker} from '../src/recovery.mjs';
 import {parseCapture,captureMetadata} from '../src/capture.mjs';
 import {dropboxClientId} from './config.mjs';
@@ -13,7 +13,8 @@ const localDate=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const localTime=d=>pad(d.getHours())+':'+pad(d.getMinutes());
 const offset=d=>{const n=-d.getTimezoneOffset();return (n<0?'-':'+')+pad(Math.floor(Math.abs(n)/60))+':'+pad(Math.abs(n)%60)};
 let store,record,year,mode,kind,session,originalBytes,caret=0,busy=false,dirty=false,gps='',baseHash='',draftRev='',installmentId='',attempted=false,pendingData=null,reviewed=null,requiresReview=false,remoteFolder='',restoredClock=null,captureId=null,captureMeta="";
-$('year').value=new Date().getFullYear();$('appkey').value=dropboxClientId||rememberedClient();$('callback').textContent=callback;
+const linkClient=clientFromFragment(location.hash);if(linkClient)history.replaceState(null,'',location.pathname+location.search);
+$('year').value=new Date().getFullYear();$('appkey').value=linkClient||dropboxClientId||rememberedClient();if(linkClient){$('connect').closest('details').open=true;$('appkey').closest('details').open=true;say('Pilot app selected. Confirm the app key and connect to Dropbox.');}$('callback').textContent=callback;
 $('dropboxNote').textContent=$('appkey').value?'Dropbox uses a temporary session.':'A Dropbox app key must be registered before this option can work. Sample and file modes work without Dropbox.';
 function setBusy(v){busy=v;for(const id of ['save','cancel','new','continue','close','connect','openRemote','createRemote','disconnect','demo','file','restore','adopt','reviewLatest','reauth','downloadDraft'])$(id).disabled=v;for(const field of $('editor').querySelectorAll('input,textarea,button')){if(!['save','cancel','reviewLatest','reauth','downloadDraft','adopt','hideReview'].includes(field.id))field.disabled=v||!!pendingData||(field.id==='date'&&mode==='continue')}}
 function download(name,bytes){const u=URL.createObjectURL(new Blob([bytes],{type:'text/markdown;charset=utf-8'}));const a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),30000)}

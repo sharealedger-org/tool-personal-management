@@ -23,3 +23,6 @@ export async function finishDropbox({url,redirectUri,storage=sessionStorage,fetc
  const data=await r.json();if(!data.access_token||!Number.isFinite(data.expires_in))throw Error('Dropbox returned an invalid session.');
  return {clientId:saved.clientId,token:data.access_token,expiresAt:Date.now()+data.expires_in*1000};
 }
+
+// A setup link carries only a public client ID. It cannot authorize access.
+export function clientFromFragment(hash){const v=new URLSearchParams(hash.replace(/^#/,'' )).get('client')||'';return /^[A-Za-z0-9_-]{6,100}$/.test(v)?v:''}

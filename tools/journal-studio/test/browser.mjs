@@ -43,3 +43,24 @@ test('create annual journal is add-only and verified, not overwrite',async()=>{
  assert.deepEqual(m.files.get('/Journal-2026.md').bytes,m.initial);
  const created=await m.store.create('2027');assert.equal(created.text,'# Journal 2027\n');
 });
+
+test('workspace namespace directs all journal and backup requests to the chosen namespace',async()=>{
+ const m=mock();const headers=[];
+ const store=dropboxStore({token:'fixture',folder:'ns:123456//Private/Journal',random:()=> 'fictional-id',fetcher:async(url,opts)=>{
+  const a=JSON.parse(opts.headers['Dropbox-API-Arg']);headers.push(JSON.parse(opts.headers['Dropbox-API-Path-Root']));
+  assert.match(a.path,/^\/Private\/Journal\/Journal-2026/);
+  if(url.endsWith('/download'))return new Response(m.initial,{headers:{'Dropbox-API-Result':JSON.stringify({rev:'r1'})}});
+  return Response.json({rev:'r2'});
+ }});
+ assert.equal((await store.read('2026')).rev,'r1');
+ assert.match(await store.backup('2026',m.initial),/^ns:123456\/\/Private\/Journal\/Journal-2026\.backup/);
+ await store.write('2026',m.initial,'r1');
+ assert.deepEqual(headers,Array(3).fill({'.tag':'namespace_id',namespace_id:'123456'}));
+ assert.throws(()=>dropboxStore({token:'fixture',folder:'ns:123456//../other'}));
+});
+test('setup fragment accepts only public client identifier',async()=>{
+ const {clientFromFragment}=await import('../src/oauth.mjs');
+ assert.equal(clientFromFragment('#client=fictional-client'),'fictional-client');
+ assert.equal(clientFromFragment('#client=https%3A%2F%2Fexample.test'),'');
+ assert.equal(clientFromFragment('#text=private'),'');
+});
