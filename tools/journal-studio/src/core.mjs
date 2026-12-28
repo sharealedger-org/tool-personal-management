@@ -1,4 +1,4 @@
-import {draftFingerprint,installmentMarker} from './recovery.mjs';
+import {draftFingerprint,installmentMarker} from './recovery.mjs?v=20261228-ai1';
 const months=["January","February","March","April","May","June","July","August","September","October","November","December"];
 export class JournalError extends Error {constructor(message,status=400){super(message);this.status=status}}
 export function checkYear(year){if(typeof year!=="string"||!/^[1-9][0-9]{3}$/.test(year))throw new JournalError("Choose a four-digit annual journal year.");return year}
@@ -39,8 +39,11 @@ export function validateEntry(data) {
   const marker=data.body.trim().match(/^\([^\r\n]{1,300}?\)(?=\s|$)/);
   if(!marker||!data.body.trim().slice(marker[0].length).trim())throw new JournalError("Keep a parenthetical update stamp and add your journal wording before saving.");
  }
- const entry="## Entry: "+formatted+(location?" — "+location:"")+"\n\n| Date and time | Author |\n|---|---:|\n| "+formatted+" "+clock+" ("+data.zone+", UTC"+data.offset+") | "+author+" |\n\n"+data.body.trim()+"\n";
- return {year,date:data.date,month:date.getUTCMonth(),entry,rev:data.rev,clock,location,editableContinuation,body:data.body.trim(),offset:data.offset,zone:data.zone,mode:data.mode||"new"};
+ if(data.aiAssisted!==undefined&&typeof data.aiAssisted!=="boolean")throw new JournalError("AI Assisted must be a checkbox choice.");
+ let attribution="";if(data.aiAssisted){const engine=data.aiAttributionEngine??"";if(typeof engine!=="string"||engine.length>120||/[\x00-\x1f\x7f]/.test(engine))throw new JournalError("Enter a single-line AI engine name, up to 120 characters.");const safe=engine.trim().replace(/[\\`*_[\]<>~#]/g,ch=>"\\"+ch);attribution="\n\n**AI Assisted**"+(safe?": "+safe:"");}
+ const body=data.body.trim()+attribution;
+ const entry="## Entry: "+formatted+(location?" — "+location:"")+"\n\n| Date and time | Author |\n|---|---:|\n| "+formatted+" "+clock+" ("+data.zone+", UTC"+data.offset+") | "+author+" |\n\n"+body+"\n";
+ return {year,date:data.date,month:date.getUTCMonth(),entry,rev:data.rev,clock,location,editableContinuation,body,offset:data.offset,zone:data.zone,mode:data.mode||"new"};
 }
 export function insertEntry(original,validated){
  const nl=original.includes("\r\n")?"\r\n":"\n",entry=validated.entry.replaceAll("\n",nl);
