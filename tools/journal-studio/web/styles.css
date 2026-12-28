@@ -4,3 +4,4 @@ select{display:block;width:100%;border:1px solid #b5c4bf;border-radius:7px;font:
 
 #editAuthor[aria-invalid=true]{border:2px solid #b42318;outline:2px solid #fbd4d1}#editStatus:not(:empty){padding:.65rem;border-left:4px solid #245d50;background:#edf4f0;font-weight:600}
 #headerSection{background:#f7f9f7;border-radius:8px}#entryHeader{font-family:ui-monospace,monospace;font-size:.92rem}#headerStatus,#locationStatus{color:#47635a;font-weight:600}.hint{font-size:.9rem;color:#50655e}
+#reviewQueue{background:#f7f9f7;border:1px solid #d5e1dc}#reviewQueue h2{margin:.25rem 0}.queueRow{display:flex;align-items:center;justify-content:space-between;gap:.75rem;padding:.7rem 0;border-top:1px solid #d5e1dc}.queueRow small{display:block;color:#50655e}.queueRow button{flex-shrink:0}#queueItems{max-height:320px;overflow-y:auto}#fullCertNote{padding:.65rem;background:#edf4f0;border-left:4px solid #245d50}
