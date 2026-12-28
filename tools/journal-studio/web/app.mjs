@@ -1,11 +1,11 @@
 import {loadPreferences,savePreferences,clearPreferences} from '../src/preferences.mjs?v=20261226-live4';
 import {editorText,entryHeadings,editedText,saveFullEdit} from '../src/full-edit.mjs?v=20261226-live3';
-import {saveEntry,describeCurrentEntry,checkYear,validateEntry} from '../src/core.mjs?v=20261228-ai1';
+import {saveEntry,describeCurrentEntry,checkYear,validateEntry,gpsLocation} from '../src/core.mjs?v=20261228-header1';
 import {memoryStore} from '../src/memory-store.mjs';
 import {sourceMaterial,insertAtWritingPoint,searchComposerJournal} from '../src/compose.mjs';
 import {dropboxStore} from '../src/dropbox.mjs?v=20261226-live1';
 import {beginDropbox,finishDropbox,rememberedClient,forgetClient,clientFromFragment} from '../src/oauth.mjs?v=20261226-live1';
-import {encodeRecovery,parseRecovery,textDigest,draftFingerprint,installmentMarker} from '../src/recovery.mjs?v=20261228-ai1';
+import {encodeRecovery,parseRecovery,textDigest,draftFingerprint,installmentMarker} from '../src/recovery.mjs?v=20261228-header1';
 import {parseCapture,captureMetadata} from '../src/capture.mjs';
 import {scriptureReference} from '../src/scripture.mjs?v=20261226-live2';
 import {dropboxClientId} from './config.mjs';
@@ -15,7 +15,7 @@ const pad=n=>String(n).padStart(2,'0');
 const localDate=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const localTime=d=>pad(d.getHours())+':'+pad(d.getMinutes());
 const offset=d=>{const n=-d.getTimezoneOffset();return (n<0?'-':'+')+pad(Math.floor(Math.abs(n)/60))+':'+pad(Math.abs(n)%60)};
-let store,record,year,mode,kind,session,originalBytes,caret=0,busy=false,dirty=false,gps='',baseHash='',draftRev='',installmentId='',attempted=false,pendingData=null,reviewed=null,requiresReview=false,remoteFolder='',restoredClock=null,captureId=null,captureMeta="",foundScripture=null,fullBase=null,fullAttempted=false;
+let store,record,year,mode,kind,session,originalBytes,caret=0,busy=false,dirty=false,headerEdited=false,baseHash='',draftRev='',installmentId='',attempted=false,pendingData=null,reviewed=null,requiresReview=false,remoteFolder='',restoredClock=null,captureId=null,captureMeta="",foundScripture=null,fullBase=null,fullAttempted=false;
 const linkClient=clientFromFragment(location.hash);if(linkClient)history.replaceState(null,'',location.pathname+location.search);
 let preferences=null;try{preferences=loadPreferences(localStorage)}catch{}
 $('year').value=preferences?.year||new Date().getFullYear();$('author').value=preferences?.author||'';$('folder').value=preferences?.folder||'';$('appkey').value=linkClient||preferences?.clientId||dropboxClientId||rememberedClient();$('rememberSetup').checked=!!preferences;
@@ -60,7 +60,7 @@ $('openRemote').onclick=guarded(async()=>{persistSetup();await open(remoteStore(
 $('createRemote').onclick=guarded(async()=>{const y=checkYear(String($('year').value));if(!confirm('Create Journal-'+y+'.md in the selected Dropbox folder? An existing file will not be overwritten.'))return;const s=remoteStore();await s.create(y);await open(s,'dropbox',y)});
 $('disconnect').onclick=()=>{session=null;forgetClient();$('appkey').value=preferences?.clientId||dropboxClientId;show('connect',true);$('dropboxNote').textContent=dropboxClientId?'Connect again when ready.':'Enter the public Dropbox app key under Developer configuration.';$('connection').textContent='Not connected';for(const id of ['openRemote','createRemote','disconnect'])show(id,false);say('Disconnected from this tab. Revoke app authorization in Dropbox if desired.')};
 async function editor(m){if(busy)return;const opening=record;setBusy(true);try{baseHash=await textDigest(opening.text)}finally{setBusy(false)};draftRev=opening.rev;installmentId=crypto.randomUUID();attempted=false;pendingData=null;requiresReview=false;restoredClock=null;reviewed=null;show('review',false);show('reviewLatest',false);show('reauth',false);$('editAuthor').value=$('author').value||(kind==='sample'?'Sample Author':'');$('editAuthor').removeAttribute('aria-invalid');$('aiAssisted').checked=false;$('attributionEngine').value='';show('attributionField',false);
- mode=m;const now=new Date();$('date').value=localDate(now);if(m==='new'&&$('date').value.slice(0,4)!==year)$('date').value=year+'-01-01';$('date').disabled=m==='continue';$('time').value=localTime(now);$('location').value='';gps='';$('body').value='';$('source').value='';captureId=null;captureMeta="";foundScripture=null;$('scripture').value='';show('scriptureResult',false);say('','sourceStatus');say('','aiStatus');$('introCheck').checked=false;show('introField',false);$('quote').checked=true;$('insert').open=false;$('aiPanel').open=false;$('intro').value='';$('brief').value='';$('aiDraft').value='';$('aiEngine').value='';$('editTitle').textContent=m==='new'?'New entry':'Continue entry';show('stamp',m==='continue');if(m==='continue')$('body').value=makeStamp()+' ';show('editor',true);show('journal',false);show('setup',false);say('','editStatus');dirty=true;caret=$('body').value.length;$('body').focus();$('body').setSelectionRange(caret,caret)}
+ mode=m;const now=new Date();$('date').value=localDate(now);if(m==='new'&&$('date').value.slice(0,4)!==year)$('date').value=year+'-01-01';$('date').disabled=m==='continue';$('time').value=localTime(now);$('location').value='';headerEdited=false;$('entryHeader').value='';say('','locationStatus');say('','headerStatus');show('headerSection',m==='new');$('body').value='';$('source').value='';captureId=null;captureMeta="";foundScripture=null;$('scripture').value='';show('scriptureResult',false);say('','sourceStatus');say('','aiStatus');$('introCheck').checked=false;show('introField',false);$('quote').checked=true;$('insert').open=false;$('aiPanel').open=false;$('intro').value='';$('brief').value='';$('aiDraft').value='';$('aiEngine').value='';$('editTitle').textContent=m==='new'?'New entry':'Continue entry';show('stamp',m==='continue');if(m==='continue')$('body').value=makeStamp()+' ';show('editor',true);show('journal',false);show('setup',false);say('','editStatus');if(m==='new')refreshGeneratedHeader(true);dirty=true;caret=$('body').value.length;$('body').focus();$('body').setSelectionRange(caret,caret)}
 function populateEntryJump(){
  const menu=$('entryJump');menu.replaceChildren(new Option('Choose an entry',''));
  for(const h of entryHeadings($('fullBody').value))menu.add(new Option(h.label,String(h.index)));
@@ -87,10 +87,24 @@ const saveJournal=guarded(async()=>{
  record=v.record;leaveFullEditor();show('exports',kind==='file');say(v.unchanged?'Journal matches the saved version. No additional write was made.':kind==='dropbox'?'Journal edits saved and verified. Backup: '+v.backup:kind==='sample'?'Sample journal edited in this tab.':'Edited journal ready for download. Original file unchanged.');
 });
 $('fullSave').onclick=$('fullSaveBottom').onclick=saveJournal;
-function makeStamp(){const [h,m]=$('time').value.split(':').map(Number),parts=[$('location').value.trim(),gps].filter(Boolean);return '('+(h%12||12)+':'+pad(m)+(h>=12?' PM':' AM')+(parts.length?' — '+parts.join('; '):'')+')'}
+function makeStamp(){const [h,m]=$('time').value.split(':').map(Number),parts=[$('location').value.trim()].filter(Boolean);return '('+(h%12||12)+':'+pad(m)+(h>=12?' PM':' AM')+(parts.length?' — '+parts.join('; '):'')+')'}
 function refreshStamp(){if(mode!=='continue')return;const b=$('body');b.value=b.value.replace(/^\([^\n]*?\)(?=\s|$)/,makeStamp());if(!b.value.startsWith('('))b.value=makeStamp()+' '+b.value}
-$('new').onclick=()=>editor('new').catch(e=>say(e.message));$('continue').onclick=()=>editor('continue').catch(e=>say(e.message));$('stamp').onclick=refreshStamp;$('location').onchange=()=>{if(mode==='continue'&&$('body').value.trim().match(/^\([^\n]*?\)$/))refreshStamp()};
-$('gps').onclick=()=>{if(!navigator.geolocation){say('GPS is unavailable. Enter a location manually.','editStatus');return}navigator.geolocation.getCurrentPosition(p=>{gps='GPS '+p.coords.latitude.toFixed(5)+', '+p.coords.longitude.toFixed(5);if(mode==='continue')refreshStamp();say(gps,'editStatus')},()=>say('GPS permission or position unavailable. Enter a place manually.','editStatus'),{timeout:10000,maximumAge:0})};
+$('new').onclick=()=>editor('new').catch(e=>say(e.message));$('continue').onclick=()=>editor('continue').catch(e=>say(e.message));$('stamp').onclick=refreshStamp;$('location').onchange=()=>{if(mode==='continue'&&$('body').value.trim().match(/^\([^\n]*?\)$/))refreshStamp();if(mode==='new')refreshGeneratedHeader()};
+$('gps').onclick=()=>{
+ if(!navigator.geolocation){say('Location is unavailable. Enter your location above.','locationStatus');return}
+ const requestId=installmentId;const active=()=>installmentId===requestId&&!$('editor').hidden&&!pendingData&&!busy;
+ say('Finding your location…','locationStatus');
+ navigator.geolocation.getCurrentPosition(p=>{
+  if(!active())return;try{
+   const previous=mode==='continue'?makeStamp():null;
+   $('location').value=gpsLocation($('location').value,p.coords);
+   dirty=true;
+   if(mode==='new')refreshGeneratedHeader();
+   if(mode==='continue'&&$('body').value.startsWith(previous))refreshStamp();
+   say(mode==='new'&&headerEdited?'Location found and editable above. Your manual header is unchanged; edit or regenerate it to include the location.':mode==='continue'&&!$('body').value.startsWith(makeStamp())?'Location found and editable above. Use Refresh update stamp to insert it in your continuation.':'Location found. You can edit or replace these coordinates above.','locationStatus');
+  }catch(e){say(e.message,'locationStatus')}
+ },()=>{if(active())say('Location unavailable or permission denied. Enter a place manually.','locationStatus')},{timeout:10000,maximumAge:0});
+};
 function rememberCaret(){if(document.activeElement===$('body'))caret=$('body').selectionStart??caret}
 $('body').addEventListener('input',()=>{dirty=true;rememberCaret()});for(const ev of ['click','keyup','select','pointerup','touchend'])$('body').addEventListener(ev,rememberCaret);document.addEventListener('selectionchange',rememberCaret);
 for(const panel of ['insert','aiPanel'])$(panel).querySelector('summary').addEventListener('pointerdown',rememberCaret);
@@ -107,8 +121,18 @@ $('find').onclick=()=>{const r=$('results');r.replaceChildren();for(const hit of
 function draftData(){
  const date=$('date').value,time=$('time').value,d=new Date(date+'T'+time+':00');
  const clock=restoredClock&&restoredClock.date===date&&restoredClock.time===time?restoredClock:{offset:offset(d),zone:Intl.DateTimeFormat().resolvedOptions().timeZone};
- return {year,author:$('editAuthor').value,rev:draftRev,date,time,offset:clock.offset,zone:clock.zone,body:$('body').value,location:[$('location').value.trim(),gps].filter(Boolean).join('; '),mode,editableContinuation:mode==='continue',installmentId,aiAssisted:$('aiAssisted').checked,aiAttributionEngine:$('aiAssisted').checked?$('attributionEngine').value.trim():''};
+ return {year,author:$('editAuthor').value,rev:draftRev,date,time,offset:clock.offset,zone:clock.zone,body:$('body').value,location:$('location').value.trim(),...(mode==='new'&&headerEdited?{header:$('entryHeader').value}:{}),mode,editableContinuation:mode==='continue',installmentId,aiAssisted:$('aiAssisted').checked,aiAttributionEngine:$('aiAssisted').checked?$('attributionEngine').value.trim():''};
 }
+function refreshGeneratedHeader(force=false){
+ if(mode!=='new')return;
+ if(headerEdited&&!force){say('Your manually edited header is preserved. Edit it to match any field changes, or regenerate it.','headerStatus');return}
+ try{const data=draftData();const preview=validateEntry({...data,author:data.author.trim()||'(your name)',body:'Preview only',header:undefined,aiAssisted:false});$('entryHeader').value=preview.header;headerEdited=false;say('','headerStatus')}
+ catch(e){say('Header preview: '+e.message,'headerStatus')}
+}
+$('entryHeader').oninput=()=>{headerEdited=true;dirty=true;say('Header edited. The text shown here will be saved after validation.','headerStatus')};
+$('resetHeader').onclick=()=>{headerEdited=false;refreshGeneratedHeader(true)};
+for(const id of ['editAuthor','date','time'])$(id).addEventListener('input',()=>{if(mode==='new')refreshGeneratedHeader()});
+$('location').addEventListener('input',()=>{if(mode==='new')refreshGeneratedHeader()});
 function recoveryText(){return encodeRecovery({kind,folder:remoteFolder,baseHash,data:pendingData||draftData(),attempted,working:{caret,brief:$('brief').value,aiDraft:$('aiDraft').value,aiEngine:$('aiEngine').value,source:$('source').value,intro:$('intro').value,includeIntro:$('introCheck').checked,quote:$('quote').checked,scripture:$('scripture').value,captureId,captureMeta}})}
 function saveRecovery(){download('Journal-'+year+'-draft-recovery.json',recoveryText())}
 $('downloadDraft').onclick=guarded(async()=>{saveRecovery();say('Recovery file downloaded. It contains private draft wording, not your entire journal. Keep it private.','editStatus')});
@@ -117,7 +141,7 @@ $('restore').onchange=async()=>{const f=$('restore').files[0];$('restore').value
  const r=parseRecovery(await f.text()),d=r.draft;
  if(r.kind!==kind||d.year!==year||r.folder!==remoteFolder)throw Error('Open the same journal and storage folder before recovering this draft.');
  await editor(d.mode);baseHash=r.baseHash;draftRev=d.rev;installmentId=d.installmentId;attempted=r.attempted;pendingData=r.attempted?d:null;restoredClock=d;
- $('editAuthor').value=d.author||$('author').value;$('aiAssisted').checked=!!d.aiAssisted;$('attributionEngine').value=d.aiAttributionEngine||'';show('attributionField',!!d.aiAssisted);$('date').value=d.date;$('time').value=d.time;$('location').value=d.location||'';$('body').value=d.body;
+ $('editAuthor').value=d.author||$('author').value;$('aiAssisted').checked=!!d.aiAssisted;$('attributionEngine').value=d.aiAttributionEngine||'';show('attributionField',!!d.aiAssisted);$('date').value=d.date;$('time').value=d.time;$('location').value=d.location||'';$('body').value=d.body;if(d.mode==='new'){headerEdited=typeof d.header==='string';if(headerEdited){$('entryHeader').value=d.header;say('Recovered manually edited header.','headerStatus')}else refreshGeneratedHeader(true)}
  const w=r.working||{};for(const id of ['brief','aiDraft','aiEngine','source','intro','scripture'])$(id).value=w[id]||'';$('introCheck').checked=!!w.includeIntro;show('introField',!!w.includeIntro);$('quote').checked=w.quote!==false;captureId=w.captureId||null;captureMeta=w.captureMeta||'';foundScripture=scriptureReference($('scripture').value);if(foundScripture)$('findScripture').click();$('aiPanel').open=!!(w.brief||w.aiDraft);$('insert').open=!!(w.source||w.scripture);caret=Math.min(w.caret??$('body').value.length,$('body').value.length);$('body').setSelectionRange(caret,caret);requiresReview=await textDigest(record.text)!==baseHash||record.rev!==draftRev;
  show('reviewLatest',requiresReview||attempted);show('reauth',kind==='dropbox');setBusy(false);
  say(requiresReview?'Draft recovered. Review the current journal or check whether the earlier save succeeded before retrying.':attempted?'Draft recovered from an unresolved save. Retry the same wording or review the latest journal.':'Draft recovered. Review the wording before saving.','editStatus');
