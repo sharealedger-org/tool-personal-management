@@ -41,3 +41,8 @@ Cloud browser OAuth completed with S256 PKCE against a development App Folder ap
 ### 2026-12-26 — live journal setup
 
 Owner requested a live continuation test. Prepared a separate owner-only development Dropbox app outside Git, with individual metadata and content read/write scopes and the exact HTTPS callback. No broad access granted yet; owner must approve Dropbox consent. Implemented optional namespace-qualified folder input (`ns:123456//Private/Journal`, fictional example) using the Dropbox API path-root header consistently across reads, backups and writes, and optional public client-ID-only setup fragment. No private account path, identifier, draft or OAuth secret committed. **35 Node tests pass**, plus 11 previously verified Python tests. Workspace namespace CORS and real journal access remain to be tested. No production journal was changed.
+
+
+### 2026-12-28 — human authorship and optional AI assistance
+
+Live pilot troubleshooting identified missing human author as the pre-save validation failure; owner confirmed successful retry after filling author. The UI now highlights an empty author, shows save progress, and separates author from optional AI Assisted attribution and optional engine name. AI-assisted material is explicitly marked on the installment while the human remains the author; checked attribution survives recovery and affects installment identity. Unchecked entries retain the previous fingerprint and format. **40 synthetic Node tests passed** (35 existing tests retrieved locally and five added attribution tests); browser and live tests of the revised version pending. No private content, credentials or settings committed. Main unchanged.
