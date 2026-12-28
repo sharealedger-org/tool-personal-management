@@ -1,5 +1,5 @@
 import {loadPreferences,savePreferences,clearPreferences} from '../src/preferences.mjs?v=20261226-live4';
-import {editorText,entryHeadings,editedText,saveFullEdit} from '../src/full-edit.mjs?v=20261226-live3';
+import {editorText,entryHeadings,editedText,saveFullEdit,reviewEntries,replaceReviewEntry} from '../src/full-edit.mjs?v=20261228-review1';
 import {saveEntry,describeCurrentEntry,checkYear,validateEntry,gpsLocation} from '../src/core.mjs?v=20261228-header1';
 import {memoryStore} from '../src/memory-store.mjs';
 import {sourceMaterial,insertAtWritingPoint,searchComposerJournal} from '../src/compose.mjs';
@@ -15,7 +15,7 @@ const pad=n=>String(n).padStart(2,'0');
 const localDate=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const localTime=d=>pad(d.getHours())+':'+pad(d.getMinutes());
 const offset=d=>{const n=-d.getTimezoneOffset();return (n<0?'-':'+')+pad(Math.floor(Math.abs(n)/60))+':'+pad(Math.abs(n)%60)};
-let store,record,year,mode,kind,session,originalBytes,caret=0,busy=false,dirty=false,headerEdited=false,baseHash='',draftRev='',installmentId='',attempted=false,pendingData=null,reviewed=null,requiresReview=false,remoteFolder='',restoredClock=null,captureId=null,captureMeta="",foundScripture=null,fullBase=null,fullAttempted=false;
+let store,record,year,mode,kind,session,originalBytes,caret=0,busy=false,dirty=false,headerEdited=false,baseHash='',draftRev='',installmentId='',attempted=false,pendingData=null,reviewed=null,requiresReview=false,remoteFolder='',restoredClock=null,captureId=null,captureMeta="",foundScripture=null,fullBase=null,fullAttempted=false,fullScope=null;
 const linkClient=clientFromFragment(location.hash);if(linkClient)history.replaceState(null,'',location.pathname+location.search);
 let preferences=null;try{preferences=loadPreferences(localStorage)}catch{}
 $('year').value=preferences?.year||new Date().getFullYear();$('author').value=preferences?.author||'';$('folder').value=preferences?.folder||'';$('appkey').value=linkClient||preferences?.clientId||dropboxClientId||rememberedClient();$('rememberSetup').checked=!!preferences;
@@ -29,7 +29,7 @@ function persistSetup(){
 }
 $('rememberSetup').onchange=()=>{if($('rememberSetup').checked){if(persistSetup())say('Setup remembered on this device. Dropbox authorization is still temporary.','dropboxNote')}else{try{if(!clearPreferences(localStorage))throw Error();preferences=null;say('Saved setup removed from this device.','dropboxNote')}catch{say('Could not remove saved setup. Clear this site’s data in your browser.','dropboxNote')}}};
 for(const id of ['year','author','folder','appkey'])$(id).addEventListener('change',persistSetup);
-function setBusy(v){busy=v;for(const id of ['save','cancel','new','continue','editJournal','fullSave','fullSaveBottom','fullCancel','fullDownload','fullBody','entryJump','fullSearch','fullNext','close','connect','openRemote','createRemote','disconnect','demo','file','restore','adopt','reviewLatest','reauth','downloadDraft'])$(id).disabled=v;for(const field of $('editor').querySelectorAll('input,textarea,button')){if(!['save','cancel','reviewLatest','reauth','downloadDraft','adopt','hideReview'].includes(field.id))field.disabled=v||!!pendingData||(field.id==='date'&&mode==='continue')}}
+function setBusy(v){busy=v;for(const id of ['save','cancel','new','continue','editJournal','refreshJournal','fullSave','fullSaveBottom','fullCancel','fullDownload','fullBody','entryJump','fullSearch','fullNext','close','connect','openRemote','createRemote','disconnect','demo','file','restore','adopt','reviewLatest','reauth','downloadDraft'])$(id).disabled=v;for(const field of $('editor').querySelectorAll('input,textarea,button')){if(!['save','cancel','reviewLatest','reauth','downloadDraft','adopt','hideReview'].includes(field.id))field.disabled=v||!!pendingData||(field.id==='date'&&mode==='continue')}}
 function download(name,bytes){const u=URL.createObjectURL(new Blob([bytes],{type:'text/markdown;charset=utf-8'}));const a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),30000)}
 function node(tag,text,parent){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;parent.append(e);return e}
 // Deliberately limited Markdown renderer: no active HTML, external images or remote requests.
@@ -49,14 +49,27 @@ function render(text){
  }
  $('markdown').textContent=text;
 }
-function refresh(){render(record.text);const current=describeCurrentEntry(record.text,year);$('current').textContent=current.title?'Latest: '+current.title:current.reason;$('continue').disabled=!current.canContinue||current.date!==localDate(new Date());$('continue').title=$('continue').disabled?'Only today’s clearly identified entry can be continued.':''}
+function refresh(){render(record.text);const current=describeCurrentEntry(record.text,year);$('current').textContent=current.title?'Latest: '+current.title:current.reason;$('continue').disabled=!current.canContinue||current.date!==localDate(new Date());$('continue').title=$('continue').disabled?'Only today’s clearly identified entry can be continued.':'';renderReviewQueue();show('refreshJournal',kind==='dropbox')}
 async function open(s,k,y){const opened=await s.read(y);store=s;record=opened;year=y;kind=k;originalBytes=record.bytes.slice();remoteFolder=k==='dropbox'?$('folder').value.trim():'';show('setup',false);show('journal',true);show('exports',false);$('connection').textContent=k==='dropbox'?'Dropbox':k==='sample'?'Sample only':'Local file';say('Opened Journal-'+year+'.md');refresh()}
+function renderReviewQueue(){
+ const target=$('queueItems');target.replaceChildren();
+ const entries=reviewEntries(record.text).filter(e=>!e.certified);
+ say(entries.length?entries.length+' entries without a final Cert: KMT marker.':'No explicit entries awaiting certification.','queueSummary');
+ for(const e of entries){
+  const row=node('div',undefined,target);row.className='queueRow';
+  const info=node('div',undefined,row);node('strong',e.label,info);
+  const status=e.ambiguous?'Manual review needed':e.provisional?'Provisional AI draft':e.aiAssisted?'AI Assisted · Uncertified':'Uncertified';
+  node('small',status,info);
+  const b=node('button',e.ambiguous?'Edit journal':'Review entry',row);b.disabled=busy;b.onclick=()=>{if(!busy){openFullEditor(e.ambiguous?null:e);if(e.ambiguous){selectFullRange(e.start,0);say('This entry has ambiguous boundaries or a certificate marker. Review it in the full journal editor.','fullStatus')}}};
+ }
+}
 function guarded(fn){return async(...args)=>{if(busy)return;setBusy(true);try{await fn(...args)}catch(e){say(e.message,!$('fullEditor').hidden?'fullStatus':$('editor').hidden?'status':'editStatus')}finally{setBusy(false);if(record&&!$('journal').hidden)refresh()}}}
 $('demo').onclick=guarded(async()=>{const y=checkYear(String($('year').value)),now=new Date();const date=now.getFullYear()===+y?now:new Date(+y,0,1,12);const d=localDate(date),title=new Intl.DateTimeFormat('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'}).format(date),month=new Intl.DateTimeFormat('en-US',{month:'long'}).format(date);await open(memoryStore({[y]:'# Journal '+y+'\n\n# '+month+', '+y+'\n\n## Entry: '+title+'\n\n| Date and time | Author |\n|---|---:|\n| '+title+' 8:00 AM (UTC+00:00) | Sample Author |\n\nA fictional morning walk and a quiet moment to reflect.\n'}),'sample',y)});
 $('file').onchange=guarded(async()=>{const f=$('file').files[0];if(!f)return;const m=f.name.match(/^Journal-(\d{4})\.md$/i),y=checkYear(m?.[1]||String($('year').value));const text=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await f.arrayBuffer());$('year').value=y;await open(memoryStore({[y]:text}),'file',y);$('file').value=''});
 $('connect').onclick=guarded(async()=>{persistSetup();location.assign(await beginDropbox({clientId:$('appkey').value.trim(),redirectUri:callback}))});
 function remoteStore(){if(!session||Date.now()>=session.expiresAt){session=null;show('connect',true);for(const id of ['openRemote','createRemote','disconnect'])show(id,false);$('connection').textContent='Not connected';$('dropboxNote').textContent='Dropbox session expired. Connect again.';throw Error('Reconnect to Dropbox.');}return dropboxStore({token:session.token,folder:$('folder').value.trim()})}
 $('openRemote').onclick=guarded(async()=>{persistSetup();await open(remoteStore(),'dropbox',checkYear(String($('year').value)))});
+$('refreshJournal').onclick=guarded(async()=>{if(kind!=='dropbox')return;record=await store.read(year);say('Journal refreshed from Dropbox.');refresh()});
 $('createRemote').onclick=guarded(async()=>{const y=checkYear(String($('year').value));if(!confirm('Create Journal-'+y+'.md in the selected Dropbox folder? An existing file will not be overwritten.'))return;const s=remoteStore();await s.create(y);await open(s,'dropbox',y)});
 $('disconnect').onclick=()=>{session=null;forgetClient();$('appkey').value=preferences?.clientId||dropboxClientId;show('connect',true);$('dropboxNote').textContent=dropboxClientId?'Connect again when ready.':'Enter the public Dropbox app key under Developer configuration.';$('connection').textContent='Not connected';for(const id of ['openRemote','createRemote','disconnect'])show(id,false);say('Disconnected from this tab. Revoke app authorization in Dropbox if desired.')};
 async function editor(m){if(busy)return;const opening=record;setBusy(true);try{baseHash=await textDigest(opening.text)}finally{setBusy(false)};draftRev=opening.rev;installmentId=crypto.randomUUID();attempted=false;pendingData=null;requiresReview=false;restoredClock=null;reviewed=null;show('review',false);show('reviewLatest',false);show('reauth',false);$('editAuthor').value=$('author').value||(kind==='sample'?'Sample Author':'');$('editAuthor').removeAttribute('aria-invalid');$('aiAssisted').checked=false;$('attributionEngine').value='';show('attributionField',false);
@@ -65,11 +78,24 @@ function populateEntryJump(){
  const menu=$('entryJump');menu.replaceChildren(new Option('Choose an entry',''));
  for(const h of entryHeadings($('fullBody').value))menu.add(new Option(h.label,String(h.index)));
 }
-function leaveFullEditor(){fullBase=null;fullAttempted=false;dirty=false;$('fullBody').value='';show('fullEditor',false);show('journal',true);refresh()}
+function leaveFullEditor(){fullBase=null;fullScope=null;fullAttempted=false;dirty=false;$('fullBody').value='';show('fullEditor',false);show('journal',true);refresh()}
 $('aiAssisted').onchange=()=>show('attributionField',$('aiAssisted').checked);
 $('editAuthor').oninput=()=>{$('editAuthor').removeAttribute('aria-invalid');if($('editAuthor').value.trim())say('','editStatus')};
-$('editJournal').onclick=()=>{if(busy||!record)return;fullBase=record;fullAttempted=false;dirty=false;$('fullTitle').textContent='Journal-'+year+'.md';$('fullBody').value=editorText(record.text);$('fullSearch').value='';populateEntryJump();show('journal',false);show('fullEditor',true);say('Edit any portion of the annual journal. A backup is made before saving to Dropbox, and the new content is verified afterward.','fullStatus')};
-$('fullBody').oninput=()=>{dirty=$('fullBody').value!==editorText(fullBase.text)};
+function openFullEditor(scope=null){
+ if(busy||!record)return;fullBase=record;fullScope=scope;fullAttempted=false;dirty=false;
+ $('fullEditorHeading').textContent=scope?'Review entry':'Edit journal';
+ $('fullTitle').textContent=scope?scope.label:'Journal-'+year+'.md';
+ $('fullBodyLabel').textContent=scope?'Entry Markdown':'Journal Markdown';
+ $('fullBody').value=scope?scope.body:editorText(record.text);
+ $('fullSave').textContent=$('fullSaveBottom').textContent=scope?'Save entry review':'Save journal';
+ $('fullDownload').textContent=scope?'Download entry draft':'Download edited copy';
+ $('fullSearch').value='';$('fullSearch').placeholder=scope?'Search within this entry':'Search within the annual journal';
+ show('fullCertNote',!!scope);show('entryJumpLabel',!scope);if(!scope)populateEntryJump();
+ show('journal',false);show('fullEditor',true);
+ say(scope?'Edit this entry freely; a scoped save preserves the rest of the journal.':'Edit any portion of the annual journal. A backup is made before saving to Dropbox, and the new content is verified afterward.','fullStatus');
+}
+$('editJournal').onclick=()=>openFullEditor();
+$('fullBody').oninput=()=>{dirty=$('fullBody').value!==(fullScope?fullScope.body:editorText(fullBase.text))};
 $('entryJump').onfocus=populateEntryJump;
 function selectFullRange(at,length){const b=$('fullBody');b.focus();b.setSelectionRange(at,at+length);b.scrollIntoView({block:'start'});
  // Scroll close to the line even in browsers that do not scroll programmatic selections.
@@ -78,13 +104,13 @@ function selectFullRange(at,length){const b=$('fullBody');b.focus();b.setSelecti
 $('entryJump').onchange=()=>{if($('entryJump').value==='')return;const at=Number($('entryJump').value);selectFullRange(at,0)};
 $('fullNext').onclick=()=>{const b=$('fullBody'),q=$('fullSearch').value;if(!q)return;let at=b.value.toLowerCase().indexOf(q.toLowerCase(),b.selectionEnd);if(at<0)at=b.value.toLowerCase().indexOf(q.toLowerCase());if(at<0){say('No matching text.','fullStatus');return}selectFullRange(at,q.length);say('Match selected.','fullStatus')};
 $('fullCancel').onclick=()=>{if((dirty||fullAttempted)&&!confirm(fullAttempted?'Close this edit? A prior save was not verified; reopen the journal to check it.':'Discard unsaved journal edits?'))return;leaveFullEditor();say('Journal editor closed.')};
-$('fullDownload').onclick=()=>{try{download('Journal-'+year+'.edited-draft.md',editedText(fullBase.text,$('fullBody').value));say('Private edited copy downloaded. It is not an update to Dropbox.','fullStatus')}catch(e){download('Journal-'+year+'.edited-draft.md',$('fullBody').value);say('Private edited copy downloaded with browser line endings. Review before replacing the original.','fullStatus')}};
+$('fullDownload').onclick=()=>{if(fullScope){download('Journal-'+year+'.entry-draft.md',$('fullBody').value);say('Private entry draft downloaded. It is not an update to Dropbox.','fullStatus');return}try{download('Journal-'+year+'.edited-draft.md',editedText(fullBase.text,$('fullBody').value));say('Private edited copy downloaded. It is not an update to Dropbox.','fullStatus')}catch(e){download('Journal-'+year+'.edited-draft.md',$('fullBody').value);say('Private edited copy downloaded with browser line endings. Review before replacing the original.','fullStatus')}};
 const saveJournal=guarded(async()=>{
- const draft=$('fullBody').value,next=editedText(fullBase.text,draft);
- if(next!==fullBase.text&&/(^|\n)Cert:\s*\S+/im.test(fullBase.text)&&!confirm('This journal contains a certification marker. Changing the contents may invalidate it. Save your edits with a backup?'))return;
+ const scope=fullScope,draft=scope?replaceReviewEntry(fullBase.text,scope,$('fullBody').value):$('fullBody').value,next=editedText(fullBase.text,draft);
+ if(!scope&&next!==fullBase.text&&/(^|\n)Cert:\s*\S+/im.test(fullBase.text)&&!confirm('This journal contains a certification marker. Changing the contents may invalidate it. Save your edits with a backup?'))return;
  fullAttempted=true;
  const v=await saveFullEdit(store,{year,base:fullBase,draft});
- record=v.record;leaveFullEditor();show('exports',kind==='file');say(v.unchanged?'Journal matches the saved version. No additional write was made.':kind==='dropbox'?'Journal edits saved and verified. Backup: '+v.backup:kind==='sample'?'Sample journal edited in this tab.':'Edited journal ready for download. Original file unchanged.');
+ record=v.record;const certified=scope&&reviewEntries(record.text).find(e=>e.start===scope.start)?.certified;leaveFullEditor();show('exports',kind==='file');if(scope&&kind==='dropbox'){say(certified?'Your certificate was saved and verified. Entry removed from the review queue.':'Entry review saved and verified; it remains uncertified.');return}say(v.unchanged?'Journal matches the saved version. No additional write was made.':kind==='dropbox'?'Journal edits saved and verified. Backup: '+v.backup:kind==='sample'?'Sample journal edited in this tab.':'Edited journal ready for download. Original file unchanged.');
 });
 $('fullSave').onclick=$('fullSaveBottom').onclick=saveJournal;
 function makeStamp(){const [h,m]=$('time').value.split(':').map(Number),parts=[$('location').value.trim()].filter(Boolean);return '('+(h%12||12)+':'+pad(m)+(h>=12?' PM':' AM')+(parts.length?' — '+parts.join('; '):'')+')'}
