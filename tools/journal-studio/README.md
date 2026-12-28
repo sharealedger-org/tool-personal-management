@@ -48,3 +48,6 @@ Edit journal opens the whole annual Markdown file, with an entry-heading jump se
 
 ### Optional device setup preferences
 The user can choose Remember setup on this device to retain the author, annual year, Dropbox folder and public client ID in local storage. Other projects sharing the same GitHub Pages origin may read these nonsecret but potentially personal values; uncheck to remove them. No token or journal text is stored. A successful Dropbox OAuth callback with matching remembered setup and a named author opens the selected annual journal automatically; if opening fails, the existing connection remains available for manual selection. LastPass may manage Dropbox login independently. Preferences are per browser/device and are not synchronized by Journal Studio.
+
+### Human authorship and AI assistance
+The Author field always names the human journal author. Check AI Assisted for an installment that received AI help; optionally identify the engine. Inserting a reviewed AI draft checks AI Assisted and records the selected engine. This adds a visible attribution to that installment, not a second author, and is preserved by recovery files. Unchecked entries have no AI attribution. A missing author is highlighted before saving.
