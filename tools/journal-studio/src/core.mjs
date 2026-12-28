@@ -1,4 +1,4 @@
-import {draftFingerprint,installmentMarker} from './recovery.mjs?v=20261228-ai1';
+import {draftFingerprint,installmentMarker} from './recovery.mjs?v=20261228-header1';
 const months=["January","February","March","April","May","June","July","August","September","October","November","December"];
 export class JournalError extends Error {constructor(message,status=400){super(message);this.status=status}}
 export function checkYear(year){if(typeof year!=="string"||!/^[1-9][0-9]{3}$/.test(year))throw new JournalError("Choose a four-digit annual journal year.");return year}
@@ -11,6 +11,20 @@ function locationText(location,coordinates){
   gps="GPS "+coordinates.latitude.toFixed(5)+", "+coordinates.longitude.toFixed(5);
  }
  return [place,gps].filter(Boolean).join("; ");
+}
+// The browser displays the detected coordinates; no hidden GPS value is retained.
+export function gpsLocation(existing,coordinates){
+ if(!coordinates||!Number.isFinite(coordinates.latitude)||!Number.isFinite(coordinates.longitude)||Math.abs(coordinates.latitude)>90||Math.abs(coordinates.longitude)>180)throw new JournalError("Location returned invalid coordinates.");
+ const place=String(existing??"").trim().replace(/(?:^|;\s*)GPS -?\d+(?:\.\d+)?,\s*-?\d+(?:\.\d+)?\s*$/,"").trim();
+ return [place,"GPS "+coordinates.latitude.toFixed(5)+", "+coordinates.longitude.toFixed(5)].filter(Boolean).join("; ");
+}
+function customHeader(text,formatted,author){
+ if(typeof text!=="string"||text.length>2000||text.includes("\0"))throw new JournalError("Enter a valid new-entry header.");
+ const value=text.replace(/\r\n?/g,"\n").trim(),lines=value.split("\n");
+ const row=lines[4]?.match(/^\|\s*([^|\n]+?)\s*\|\s*([^|\n]+?)\s*\|$/);
+ if(lines.length!==5||!lines[0].startsWith("## Entry: "+formatted)||lines[1].trim()!==""||lines[2]!=="| Date and time | Author |"||lines[3]!=="|---|---:|"||!row||!row[1].startsWith(formatted)||row[2].trim()!==author)
+  throw new JournalError("The edited header must keep the selected entry date, authorship table and human author. Adjust the fields or regenerate the header.");
+ return value;
 }
 export function validateEntry(data) {
  const year=checkYear(data.year);
@@ -42,8 +56,10 @@ export function validateEntry(data) {
  if(data.aiAssisted!==undefined&&typeof data.aiAssisted!=="boolean")throw new JournalError("AI Assisted must be a checkbox choice.");
  let attribution="";if(data.aiAssisted){const engine=data.aiAttributionEngine??"";if(typeof engine!=="string"||engine.length>120||/[\x00-\x1f\x7f]/.test(engine))throw new JournalError("Enter a single-line AI engine name, up to 120 characters.");const safe=engine.trim().replace(/[\\`*_[\]<>~#]/g,ch=>"\\"+ch);attribution="\n\n**AI Assisted**"+(safe?": "+safe:"");}
  const body=data.body.trim()+attribution;
- const entry="## Entry: "+formatted+(location?" — "+location:"")+"\n\n| Date and time | Author |\n|---|---:|\n| "+formatted+" "+clock+" ("+data.zone+", UTC"+data.offset+") | "+author+" |\n\n"+body+"\n";
- return {year,date:data.date,month:date.getUTCMonth(),entry,rev:data.rev,clock,location,editableContinuation,body,offset:data.offset,zone:data.zone,mode:data.mode||"new"};
+ const generatedHeader="## Entry: "+formatted+(location?" — "+location:"")+"\n\n| Date and time | Author |\n|---|---:|\n| "+formatted+" "+clock+" ("+data.zone+", UTC"+data.offset+") | "+author+" |";
+ const header=data.header!==undefined&&data.mode!=="continue"?customHeader(data.header,formatted,author):generatedHeader;
+ const entry=header+"\n\n"+body+"\n";
+ return {year,date:data.date,month:date.getUTCMonth(),entry,header,rev:data.rev,clock,location,editableContinuation,body,offset:data.offset,zone:data.zone,mode:data.mode||"new"};
 }
 export function insertEntry(original,validated){
  const nl=original.includes("\r\n")?"\r\n":"\n",entry=validated.entry.replaceAll("\n",nl);
