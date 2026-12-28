@@ -13,12 +13,13 @@ export function draftFingerprint(data){
  const keys=['year','author','date','time','offset','zone','body','location','coordinates','mode','editableContinuation'];
  const values=keys.map(k=>data[k]??null);
  if(data.aiAssisted===true)values.push(true,data.aiAttributionEngine??"");
+ if(typeof data.header==="string")values.push("editable-header",data.header);
  return textDigest(JSON.stringify(values));
 }
 export function encodeRecovery({kind,folder='',baseHash,data,attempted=false,working={}}){
  if(!['file','dropbox','sample'].includes(kind)||!/^([0-9a-f]{64})$/.test(baseHash)||!data||!data.installmentId)throw Error('Invalid recovery record.');
  // Copy only known fields. In particular never serialize a provider token.
- const draft={};for(const k of ['year','author','date','time','offset','zone','body','location','mode','editableContinuation','rev','installmentId','coordinates','aiAssisted','aiAttributionEngine'])if(data[k]!==undefined)draft[k]=data[k];
+ const draft={};for(const k of ['year','author','date','time','offset','zone','body','location','mode','editableContinuation','rev','installmentId','coordinates','aiAssisted','aiAttributionEngine','header'])if(data[k]!==undefined)draft[k]=data[k];
  installmentMarker(draft.installmentId,'0'.repeat(64));
  const safeWorking={};for(const k of ['brief','aiDraft','aiEngine','source','intro','scripture','captureId','captureMeta'])if(typeof working?.[k]==='string')safeWorking[k]=working[k];for(const k of ['includeIntro','quote'])if(typeof working?.[k]==='boolean')safeWorking[k]=working[k];if(Number.isSafeInteger(working?.caret)&&working.caret>=0)safeWorking.caret=working.caret;
  return JSON.stringify({format:'journal-studio-recovery-v1',kind,folder,baseHash,attempted:!!attempted,draft,working:safeWorking},null,2)+'\n';
