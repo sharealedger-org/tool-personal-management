@@ -51,3 +51,6 @@ The user can choose Remember setup on this device to retain the author, annual y
 
 ### Human authorship and AI assistance
 The Author field always names the human journal author. Check AI Assisted for an installment that received AI help; optionally identify the engine. Inserting a reviewed AI draft checks AI Assisted and records the selected engine. This adds a visible attribution to that installment, not a second author, and is preserved by recovery files. Unchecked entries have no AI attribution. A missing author is highlighted before saving.
+
+### Location and editable entry header
+Use current location requests browser geolocation permission and inserts the coordinates into the editable Location field. Replace them with a city or other place if desired; no external reverse geocoding is used. The full generated Markdown heading and authorship table are visible and editable for a new entry. Field changes refresh an unmodified header; if edited manually, the text is preserved and a regenerate button is available. The entry date and human author must still match the selected fields, and the established heading/table structure must be maintained. Custom header text survives recovery and is included in retry identity. Continuations retain their editable time/location stamp.
