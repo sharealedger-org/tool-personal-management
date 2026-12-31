@@ -1,4 +1,4 @@
-import {checkYear,JournalError} from './core.mjs';
+import {checkYear,JournalError,assertJournalWritable,assertNoClosureMarker} from './core.mjs?v=20261230-closure1';
 
 export const editorText=original=>original.replace(/\r\n?/g,'\n');
 export function editedText(original,draft){
@@ -15,8 +15,11 @@ export function entryHeadings(text){
 export async function saveFullEdit({read,backup,write,verify},{year,base,draft}){
  checkYear(year);
  if(!base?.rev||typeof base.text!=='string')throw new JournalError('Open the journal before editing.');
+ assertJournalWritable(base.text);
  const next=editedText(base.text,draft);
+ assertNoClosureMarker(next);
  const current=await read(year);
+ assertJournalWritable(current.text);
  // A lost response can be retried safely; identical content needs no further write.
  if(current.text===next)return {record:current,unchanged:true};
  if(current.rev!==base.rev||current.text!==base.text)throw new JournalError('The journal changed since you opened it. Download your edited copy, then reopen and review the current journal before merging.',409);
@@ -48,6 +51,8 @@ export function reviewEntries(original){
  });
 }
 export function replaceReviewEntry(original,scope,draft){
+ assertJournalWritable(original);
+ assertNoClosureMarker(draft);
  const source=editorText(original),selected=reviewEntries(source).find(e=>e.start===scope?.start&&e.body===scope.body);
  if(!selected||selected.certified||selected.ambiguous)throw new JournalError('Review only a clearly bounded uncertified entry. For other changes use the full journal editor.');
  if(typeof draft!=='string'||!draft.trim()||draft.includes('\0'))throw new JournalError('The entry cannot be empty or contain invalid text.');

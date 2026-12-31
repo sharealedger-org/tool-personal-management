@@ -2,6 +2,36 @@ import {draftFingerprint,installmentMarker} from './recovery.mjs?v=20261228-head
 const months=["January","February","March","April","May","June","July","August","September","October","November","December"];
 export class JournalError extends Error {constructor(message,status=400){super(message);this.status=status}}
 export function checkYear(year){if(typeof year!=="string"||!/^[1-9][0-9]{3}$/.test(year))throw new JournalError("Choose a four-digit annual journal year.");return year}
+// Closure travels with the annual Markdown file, not with device preferences.
+export const CLOSED_MARKER="<!-- journal-studio:closed -->";
+export const isJournalLocked=text=>typeof text==="string"&&text.includes(CLOSED_MARKER);
+export function assertJournalWritable(text){
+ if(isJournalLocked(text))throw new JournalError("This annual journal is closed and read only. No journal change was made.",409);
+}
+export function assertNoClosureMarker(text){
+ if(isJournalLocked(text))throw new JournalError("Use the explicit Year-end actions to lock the annual journal.");
+}
+export function lockConfirmation(year){return "LOCK "+checkYear(year)}
+// Keep the original content byte-for-byte (including a UTF-8 BOM and line endings).
+// The marker is the only change; archive preparation and final hashing are separate.
+export async function lockAnnualJournal({read,backup,write,verify},{year,base,confirmation}){
+ if(confirmation!==lockConfirmation(year))throw new JournalError("Type the exact lock confirmation to close this year.");
+ if(!base?.rev||typeof base.text!=="string")throw new JournalError("Open the annual journal before locking it.");
+ const current=await read(year);
+ if(isJournalLocked(current.text))return {record:current,alreadyLocked:true};
+ if(current.rev!==base.rev||current.text!==base.text)throw new JournalError("The journal changed since opening. Refresh and review before locking the year.",409);
+ const original=current.bytes??new TextEncoder().encode(current.text);
+ const bom=original[0]===0xef&&original[1]===0xbb&&original[2]===0xbf?3:0;
+ const nl=current.text.match(/\r\n|\n|\r/)?.[0]||"\n";
+ const prefix=new TextEncoder().encode(CLOSED_MARKER+nl+nl);
+ const bytes=new Uint8Array(original.length+prefix.length);
+ bytes.set(original.subarray(0,bom));bytes.set(prefix,bom);bytes.set(original.subarray(bom),bom+prefix.length);
+ const name=await backup(year,original);
+ const result=await write(year,bytes,current.rev);
+ const checked=await verify(year),verified=checked.bytes??new TextEncoder().encode(checked.text);
+ if(checked.rev!==result.rev||verified.length!==bytes.length||!verified.every((b,i)=>b===bytes[i]))throw new JournalError("Closure could not be verified. Refresh and inspect the journal before retrying. Backup: "+name,409);
+ return {record:checked,backup:name};
+}
 function locationText(location,coordinates){
  if(location!==undefined&&(typeof location!=="string"||location.length>120||/[\x00-\x1f\x7f]/.test(location)))throw new JournalError("Enter a single-line place name, up to 120 characters.");
  const place=(location||"").trim().replace(/[\\`*_[\]<>~#]/g,"\\$&");
@@ -59,9 +89,12 @@ export function validateEntry(data) {
  const generatedHeader="## Entry: "+formatted+(location?" — "+location:"")+"\n\n| Date and time | Author |\n|---|---:|\n| "+formatted+" "+clock+" ("+data.zone+", UTC"+data.offset+") | "+author+" |";
  const header=data.header!==undefined&&data.mode!=="continue"?customHeader(data.header,formatted,author):generatedHeader;
  const entry=header+"\n\n"+body+"\n";
+ assertNoClosureMarker(entry);
  return {year,date:data.date,month:date.getUTCMonth(),entry,header,rev:data.rev,clock,location,editableContinuation,body,offset:data.offset,zone:data.zone,mode:data.mode||"new"};
 }
 export function insertEntry(original,validated){
+ assertJournalWritable(original);
+ assertNoClosureMarker(validated.entry);
  const nl=original.includes("\r\n")?"\r\n":"\n",entry=validated.entry.replaceAll("\n",nl);
  const heading="# "+months[validated.month]+", "+validated.year;
  // Locate observed annual month headings only. A new entry is placed first in the newest month.
@@ -94,6 +127,7 @@ function parseEnglishDate(text){
 // ends the current entry. Fail closed if a boundary is not clearly understood.
 export function describeCurrentEntry(text,year){
  const unavailable=reason=>({canContinue:false,reason});
+ if(isJournalLocked(text))return unavailable("This annual journal is closed and read only.");
  const month=[...text.matchAll(/^# (January|February|March|April|May|June|July|August|September|October|November|December), (\d{4})[ \t]*\r?$/gm)][0];
  if(!month||month[2]!==year)return unavailable("There is no current dated entry in this annual journal.");
  const contentStart=month.index+month[0].length,after=text.slice(contentStart);
@@ -137,6 +171,8 @@ export function continuationPreview(v,current){
  return marker+(/^#{2,6} |^> |^\|/.test(v.body)?"\n\n":" ")+v.body;
 }
 export function insertContinuation(original,v){
+ assertJournalWritable(original);
+ assertNoClosureMarker(v.body);
  const current=describeCurrentEntry(original,v.year),material=continuationPreview(v,current),nl=original.includes("\r\n")?"\r\n":"\n";
  return original.slice(0,current.at)+nl+nl+material.replaceAll("\n",nl)+original.slice(current.at);
 }
@@ -155,6 +191,7 @@ export async function saveEntry({read,backup,write,verify},data){
   v.body+="\n\n"+marker;
   v.entry=v.entry.trimEnd()+"\n\n"+marker+"\n";
  }
+ assertJournalWritable(current.text);
  if(current.rev!==v.rev)throw new JournalError("Storage revision changed since opening. Refresh and review the file before saving.",409);
  const next=v.mode==="continue"?insertContinuation(current.text,v):insertEntry(current.text,v);
  const backupName=await backup(v.year,current.bytes??new TextEncoder().encode(current.text));
