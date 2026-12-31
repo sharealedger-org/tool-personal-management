@@ -25,11 +25,11 @@ test('renaming preserves pre-existing setup, recovery and capture records',()=>{
 });
 
 import {annualTitle,annualFilename,annualInitialText,annualYearFromFilename,annualStem} from '../src/annual-name.mjs';
-test('the 2027 naming boundary preserves historical volumes and recognizes both names on import',()=>{
- assert.equal(annualFilename('2026'),'Journal-2026.md');assert.equal(annualInitialText('2026'),'# Journal 2026\n');
+test('all annual files use Daybook naming, with no hardcoded year boundary',()=>{
+ assert.equal(annualFilename('2026'),'Daybook-2026.md');assert.equal(annualInitialText('2026'),'# Daybook 2026\n');
  assert.equal(annualFilename('2027'),'Daybook-2027.md');assert.equal(annualInitialText('2027'),'# Daybook 2027\n');
  assert.equal(annualTitle('2028'),'Daybook 2028');assert.equal(annualStem('2028'),'Daybook-2028');
- assert.equal(annualYearFromFilename('Journal-2026.md'),'2026');assert.equal(annualYearFromFilename('Daybook-2027.md'),'2027');
- assert.equal(annualYearFromFilename('Journal-2027.md'),'2027');assert.equal(annualYearFromFilename('Daybook-2027.backup.md'),null);
+ assert.equal(annualYearFromFilename('Journal-2026.md'),null);assert.equal(annualYearFromFilename('Daybook-2027.md'),'2027');
+ assert.equal(annualYearFromFilename('Journal-2027.md'),null);assert.equal(annualYearFromFilename('Daybook-2027.backup.md'),null);
  assert.throws(()=>annualFilename('../2027'));
 });

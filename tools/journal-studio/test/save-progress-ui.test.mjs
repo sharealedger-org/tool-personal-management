@@ -75,6 +75,8 @@ test('sample writer: recovery while busy, repeated in-place progress, restore, s
   assert.equal(($('markdown').textContent.match(/journal-studio:installment/g)||[]).length,1);
   // Local imports and exports follow the selected record year, not the current year.
   $('close').onclick();$('author').value='Example';
+  $('file').files=[{name:'Journal-2026.md',arrayBuffer:async()=>{throw Error('Historical file must not be read');}}];await $('file').onchange();
+  assert.match($('status').textContent,/Choose an annual Daybook/);assert.equal($('journal').hidden,true);
   const opened=new TextEncoder().encode('# Daybook 2027\n');
   $('file').files=[{name:'Daybook-2027.md',arrayBuffer:async()=>opened.buffer}];await $('file').onchange();
   assert.equal($('annualTitle').textContent,'Daybook 2027');assert.equal($('year').value,'2027');

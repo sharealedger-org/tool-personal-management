@@ -7,7 +7,7 @@ import {saveEntry} from '../src/core.mjs';
 const enc=new TextEncoder(),dec=new TextDecoder('utf-8',{ignoreBOM:true});
 const entry={year:'2026',date:'2026-12-26',time:'12:00',zone:'America/New_York',offset:'-05:00',author:'Test Author',body:'A fictional entry.',rev:'r1'};
 function mock(){
- const initial=enc.encode('\uFEFF# Journal 2026\r\n'),files=new Map([['/Journal-2026.md',{rev:'r1',bytes:initial}]]);let n=1;const calls=[];
+ const initial=enc.encode('\uFEFF# Daybook 2026\r\n'),files=new Map([['/Daybook-2026.md',{rev:'r1',bytes:initial}]]);let n=1;const calls=[];
  async function fetcher(url,opts){
   assert.equal(opts.headers.Authorization,'Bearer test-token');assert.equal(opts.redirect,'error');
   const a=JSON.parse(opts.headers['Dropbox-API-Arg']);calls.push(a);const existing=files.get(a.path);
@@ -21,12 +21,12 @@ test('direct Dropbox adapter backs up original bytes, uses revision match and ve
  const m=mock();const v=await saveEntry(m.store,entry);
  assert.deepEqual(m.files.get(v.backup).bytes,m.initial);
  assert.equal(m.calls[2].mode.update,'r1');
- assert.equal(dec.decode(m.files.get('/Journal-2026.md').bytes).charCodeAt(0),0xfeff);
+ assert.equal(dec.decode(m.files.get('/Daybook-2026.md').bytes).charCodeAt(0),0xfeff);
  assert.match(v.text,/fictional entry/);
  await assert.rejects(saveEntry(m.store,entry),/revision changed/);
  assert.equal(m.files.size,2);
 });
-test('Dropbox adapter refuses stale conditional write',async()=>{const m=mock();await assert.rejects(m.store.write('2026',enc.encode('bad'),'old'),/conflict/);assert.deepEqual(m.files.get('/Journal-2026.md').bytes,m.initial)});
+test('Dropbox adapter refuses stale conditional write',async()=>{const m=mock();await assert.rejects(m.store.write('2026',enc.encode('bad'),'old'),/conflict/);assert.deepEqual(m.files.get('/Daybook-2026.md').bytes,m.initial)});
 test('PKCE uses random state, S256 and no offline token; verifies callback',async()=>{
  const cache=new Map(),storage={setItem:(k,v)=>cache.set(k,v),getItem:k=>cache.get(k),removeItem:k=>cache.delete(k)};
  const redirectUri='https://example.test/journal/';
@@ -40,7 +40,7 @@ test('PKCE uses random state, S256 and no offline token; verifies callback',asyn
 test('create annual journal is add-only and verified, not overwrite',async()=>{
  const m=mock();
  await assert.rejects(m.store.create('2026'),/conflict/);
- assert.deepEqual(m.files.get('/Journal-2026.md').bytes,m.initial);
+ assert.deepEqual(m.files.get('/Daybook-2026.md').bytes,m.initial);
  const created=await m.store.create('2027');assert.equal(created.text,'# Daybook 2027\n');assert.ok(m.files.has('/Daybook-2027.md'));assert.ok(!m.files.has('/Journal-2027.md'));
  await assert.rejects(m.store.create('2027'),/conflict/);
 });
@@ -49,12 +49,12 @@ test('workspace namespace directs all journal and backup requests to the chosen 
  const m=mock();const headers=[];
  const store=dropboxStore({token:'fixture',folder:'ns:123456//Private/Journal',random:()=> 'fictional-id',fetcher:async(url,opts)=>{
   const a=JSON.parse(opts.headers['Dropbox-API-Arg']);headers.push(JSON.parse(opts.headers['Dropbox-API-Path-Root']));
-  assert.match(a.path,/^\/Private\/Journal\/Journal-2026/);
+  assert.match(a.path,/^\/Private\/Journal\/Daybook-2026/);
   if(url.endsWith('/download'))return new Response(m.initial,{headers:{'Dropbox-API-Result':JSON.stringify({rev:'r1'})}});
   return Response.json({rev:'r2'});
  }});
  assert.equal((await store.read('2026')).rev,'r1');
- assert.match(await store.backup('2026',m.initial),/^ns:123456\/\/Private\/Journal\/Journal-2026\.backup/);
+ assert.match(await store.backup('2026',m.initial),/^ns:123456\/\/Private\/Journal\/Daybook-2026\.backup/);
  await store.write('2026',m.initial,'r1');
  assert.deepEqual(headers,Array(3).fill({'.tag':'namespace_id',namespace_id:'123456'}));
  assert.throws(()=>dropboxStore({token:'fixture',folder:'ns:123456//../other'}));
@@ -86,13 +86,12 @@ test('2027 daybook uses its canonical path for entry saves, backups and verifica
  assert.match(saved.text,/^# Daybook 2027\n/);assert.match(saved.text,/fictional entry/);
  assert.match(saved.backup,/^\/Daybook-2027\.backup-/);
  assert.deepEqual(m.files.get(saved.backup).bytes,created.bytes);
- assert.deepEqual(m.files.get('/Journal-2026.md').bytes,m.initial);
+ assert.deepEqual(m.files.get('/Daybook-2026.md').bytes,m.initial);
  assert.equal((await m.store.read('2027')).text,saved.text);
 });
-test('refuse a duplicate annual daybook if a legacy same-year journal exists or absence cannot be confirmed',async()=>{
- const m=mock();m.files.set('/Journal-2027.md',{rev:'legacy',bytes:enc.encode('# Journal 2027\n')});
- await assert.rejects(m.store.create('2027'),/Journal-2027.md already exists/);
- assert.equal(m.files.size,2);assert.equal(m.calls.length,1);
- const uncertain=dropboxStore({token:'test-token',fetcher:async(url)=>{assert.match(url,/download$/);return new Response('',{status:409})}});
- await assert.rejects(uncertain.create('2027'),/conflict/);
+test('historical journals are not read, written or renamed by the Daybook adapter',async()=>{
+ const m=mock();const historic=enc.encode('# Journal 2026\n');m.files.set('/Journal-2026.md',{rev:'legacy',bytes:historic});
+ await m.store.read('2026');await m.store.create('2027');
+ assert.ok(m.calls.every(c=>c.path.startsWith('/Daybook-')));
+ assert.deepEqual(m.files.get('/Journal-2026.md').bytes,historic);
 });

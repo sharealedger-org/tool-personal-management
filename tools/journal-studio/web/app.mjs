@@ -1,10 +1,10 @@
-import {annualTitle,annualStem,annualFilename,annualInitialText,annualYearFromFilename} from '../src/annual-name.mjs';
+import {annualTitle,annualStem,annualFilename,annualInitialText,annualYearFromFilename} from '../src/annual-name.mjs?v=20261230-daybook2';
 import {loadPreferences,savePreferences,clearPreferences} from '../src/preferences.mjs?v=20261226-live4';
 import {editorText,entryHeadings,editedText,saveFullEdit,reviewEntries,replaceReviewEntry} from '../src/full-edit.mjs?v=20261230-closure1';
 import {saveEntry,describeCurrentEntry,checkYear,validateEntry,validateAuthor,assertSavedInstallment,assertCheckpointEditable,gpsLocation,isJournalLocked,assertJournalWritable,lockAnnualJournal,lockConfirmation} from '../src/core.mjs?v=20261230-progress1';
 import {memoryStore} from '../src/memory-store.mjs';
 import {formatHeading} from '../src/heading.mjs?v=20261230-simple1';
-import {dropboxStore} from '../src/dropbox.mjs?v=20261230-daybook1';
+import {dropboxStore} from '../src/dropbox.mjs?v=20261230-daybook2';
 import {beginDropbox,finishDropbox,rememberedClient,forgetClient,clientFromFragment} from '../src/oauth.mjs?v=20261226-live1';
 import {encodeRecovery,parseRecovery,textDigest,draftFingerprint,installmentMarker} from '../src/recovery.mjs?v=20261230-daybook1';
 import {dropboxClientId} from './config.mjs';
@@ -78,7 +78,7 @@ function renderReviewQueue(){
 }
 function guarded(fn){return async(...args)=>{if(busy)return;setBusy(true);try{await fn(...args)}catch(e){say(e.message,!$('fullEditor').hidden?'fullStatus':$('editor').hidden?'status':'editStatus')}finally{setBusy(false);if(record&&!$('journal').hidden)refresh()}}}
 $('demo').onclick=guarded(async()=>{const y=checkYear(String($('year').value)),now=new Date();const date=now.getFullYear()===+y?now:new Date(+y,0,1,12);const d=localDate(date),title=new Intl.DateTimeFormat('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'}).format(date),month=new Intl.DateTimeFormat('en-US',{month:'long'}).format(date);await open(memoryStore({[y]:annualInitialText(y)+'\n# '+month+', '+y+'\n\n## Entry: '+title+'\n\n| Date and time | Author |\n|---|---:|\n| '+title+' 8:00 AM (UTC+00:00) | Sample Author |\n\nA fictional morning walk and a quiet moment to reflect.\n'}),'sample',y)});
-$('file').onchange=guarded(async()=>{const f=$('file').files[0];if(!f)return;$('file').value='';const y=checkYear(annualYearFromFilename(f.name)||String($('year').value));const text=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await f.arrayBuffer());$('year').value=y;await open(memoryStore({[y]:text}),'file',y);$('file').value=''});
+$('file').onchange=guarded(async()=>{const f=$('file').files[0];if(!f)return;$('file').value='';const inferred=annualYearFromFilename(f.name);if(!inferred)throw Error('Choose an annual Daybook-YYYY.md file. Finish historical journals separately.');const y=checkYear(inferred);const text=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await f.arrayBuffer());$('year').value=y;await open(memoryStore({[y]:text}),'file',y);$('file').value=''});
 $('connect').onclick=guarded(async()=>{if(!$('appkey').value.trim()){$('dropboxSettings').open=true;$('appkey').closest('details').open=true;$('appkey').focus();throw Error('Enter the public Dropbox app key in Dropbox setup.')}persistSetup();location.assign(await beginDropbox({clientId:$('appkey').value.trim(),redirectUri:callback}))});
 function remoteStore(){if(!session||Date.now()>=session.expiresAt){session=null;show('connect',true);for(const id of ['openRemote','createRemote','disconnect'])show(id,false);$('connection').textContent='Not connected';$('dropboxNote').textContent='Dropbox session expired. Connect again.';throw Error('Reconnect to Dropbox.');}return dropboxStore({token:session.token,folder:$('folder').value.trim()})}
 $('openRemote').onclick=guarded(async()=>{persistSetup();await open(remoteStore(),'dropbox',checkYear(String($('year').value)))});
