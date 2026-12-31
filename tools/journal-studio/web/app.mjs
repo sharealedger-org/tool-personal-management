@@ -7,6 +7,7 @@ import {dropboxStore} from '../src/dropbox.mjs?v=20261226-live1';
 import {beginDropbox,finishDropbox,rememberedClient,forgetClient,clientFromFragment} from '../src/oauth.mjs?v=20261226-live1';
 import {encodeRecovery,parseRecovery,textDigest,draftFingerprint,installmentMarker} from '../src/recovery.mjs?v=20261230-progress1';
 import {dropboxClientId} from './config.mjs';
+import {requestDeviceLocation,accuracyDescription} from '../src/location.mjs?v=20261230-location1';
 import {createJournalReference} from '../src/journal-reference.mjs?v=20261230-reference1';
 const $=id=>document.getElementById(id), show=(id,on)=>{$(id).hidden=!on}, say=(s,id='status')=>{$(id).textContent=s};
 const reference=createJournalReference({reader:$('read'),home:$('readerHome'),pane:$('referencePane'),scrollBox:$('referenceScroll'),formattedTab:$('formatted')});
@@ -17,6 +18,7 @@ const localTime=d=>pad(d.getHours())+':'+pad(d.getMinutes());
 const offset=d=>{const n=-d.getTimezoneOffset();return (n<0?'-':'+')+pad(Math.floor(Math.abs(n)/60))+':'+pad(Math.abs(n)%60)};
 let store,record,year,mode,kind,session,originalBytes,caret=0,busy=false,dirty=false,headerEdited=false,baseHash='',draftRev='',installmentId='',attempted=false,pendingData=null,reviewed=null,requiresReview=false,remoteFolder='',restoredClock=null,legacyAttribution={},legacyWorking={},fullBase=null,fullAttempted=false,fullScope=null,checkpointData=null,keepAfterAttempt=false;
 const linkClient=clientFromFragment(location.hash);if(linkClient)history.replaceState(null,'',location.pathname+location.search);
+let cancelLocationRequest=()=>{},locationRequestSequence=0;
 let preferences=null;try{preferences=loadPreferences(localStorage)}catch{}
 const returningFromDropbox=new URLSearchParams(location.search).has('code');
 $('year').value=returningFromDropbox&&preferences?.year?preferences.year:new Date().getFullYear();$('author').value=preferences?.author||'';$('folder').value=preferences?.folder||'';$('appkey').value=linkClient||preferences?.clientId||dropboxClientId||rememberedClient();$('rememberSetup').checked=!!preferences;
@@ -91,7 +93,7 @@ $('lockYear').onclick=guarded(async()=>{
 });
 $('createRemote').onclick=guarded(async()=>{const y=checkYear(String($('year').value));setupAuthor('dropbox');if(!confirm('Create Journal-'+y+'.md in the selected Dropbox folder? An existing file will not be overwritten.'))return;const s=remoteStore();await s.create(y);await open(s,'dropbox',y)});
 $('disconnect').onclick=()=>{session=null;forgetClient();$('appkey').value=preferences?.clientId||dropboxClientId;show('connect',true);$('dropboxNote').textContent=dropboxClientId?'Connect again when ready.':'Enter the public Dropbox app key under Developer configuration.';$('connection').textContent='Not connected';for(const id of ['openRemote','createRemote','disconnect'])show(id,false);say('Disconnected from this tab. Revoke app authorization in Dropbox if desired.')};
-async function editor(m){if(busy||!record)return;assertJournalWritable(record.text);const name=setupAuthor(kind),opening=record;setBusy(true);try{baseHash=await textDigest(opening.text)}finally{setBusy(false)};draftRev=opening.rev;installmentId=crypto.randomUUID();attempted=false;pendingData=null;checkpointData=null;keepAfterAttempt=false;requiresReview=false;restoredClock=null;reviewed=null;show('review',false);show('reviewLatest',false);show('reauth',false);displayAuthor(name);legacyAttribution={};legacyWorking={};
+async function editor(m){if(busy||!record)return;assertJournalWritable(record.text);cancelLocationRequest();const name=setupAuthor(kind),opening=record;setBusy(true);try{baseHash=await textDigest(opening.text)}finally{setBusy(false)};draftRev=opening.rev;installmentId=crypto.randomUUID();attempted=false;pendingData=null;checkpointData=null;keepAfterAttempt=false;requiresReview=false;restoredClock=null;reviewed=null;show('review',false);show('reviewLatest',false);show('reauth',false);displayAuthor(name);legacyAttribution={};legacyWorking={};
  mode=m;const now=new Date();$('date').value=localDate(now);if(m==='new'&&$('date').value.slice(0,4)!==year)$('date').value='';$('date').disabled=m==='continue';$('time').value=localTime(now);$('location').value='';headerEdited=false;$('entryHeader').value='';say('','locationStatus');say('','headerStatus');show('headerSection',m==='new');$('body').value='';$('editTitle').textContent=m==='new'?'New entry':'Continue entry';show('stamp',m==='continue');if(m==='continue')$('body').value=makeStamp()+' ';show('editor',true);show('journal',false);show('setup',false);reference.open($('entryReferenceSlot'));say('Unsaved entry.','editStatus');say('A recovery file goes to Files, even if the journal cannot be saved. Open the same journal and choose Recover draft from Files to restore it.','recoveryStatus');if(m==='new')refreshGeneratedHeader(true);dirty=true;caret=$('body').value.length;$('body').focus();$('body').setSelectionRange(caret,caret)}
 function populateEntryJump(){
  const menu=$('entryJump');menu.replaceChildren(new Option('Choose an entry',''));
@@ -140,19 +142,24 @@ function makeStamp(){const [h,m]=$('time').value.split(':').map(Number),parts=[$
 function refreshStamp(){if(mode!=='continue')return;const b=$('body');b.value=b.value.replace(/^\([^\n]*?\)(?=\s|$)/,makeStamp());if(!b.value.startsWith('('))b.value=makeStamp()+' '+b.value}
 $('new').onclick=()=>editor('new').catch(e=>say(e.message));$('continue').onclick=()=>editor('continue').catch(e=>say(e.message));$('stamp').onclick=()=>{refreshStamp();markEntryDirty()};$('location').onchange=()=>{if(mode==='continue'&&$('body').value.trim().match(/^\([^\n]*?\)$/))refreshStamp();if(mode==='new')refreshGeneratedHeader()};
 $('gps').onclick=()=>{
- if(!navigator.geolocation){say('Location is unavailable. Enter your location above.','locationStatus');return}
- const requestId=installmentId;const active=()=>installmentId===requestId&&!$('editor').hidden&&!pendingData&&!busy;
- say('Finding your location…','locationStatus');
- navigator.geolocation.getCurrentPosition(p=>{
+ if(busy||pendingData||$('editor').hidden)return;
+ cancelLocationRequest();
+ const entryId=installmentId,sequence=++locationRequestSequence;
+ const active=()=>installmentId===entryId&&locationRequestSequence===sequence&&!$('editor').hidden&&!pendingData&&!busy;
+ say('Finding your location… This can take up to 25 seconds.','locationStatus');
+ // Keep the button enabled for a deliberate retry; older responses are ignored.
+ let geolocation;try{geolocation=navigator.geolocation}catch{}
+ cancelLocationRequest=requestDeviceLocation({geolocation,secure:globalThis.isSecureContext!==false,success:p=>{
   if(!active())return;try{
    const previous=mode==='continue'?makeStamp():null;
    $('location').value=gpsLocation($('location').value,p.coords);
    markEntryDirty();
    if(mode==='new')refreshGeneratedHeader();
    if(mode==='continue'&&$('body').value.startsWith(previous))refreshStamp();
-   say(mode==='new'&&headerEdited?'Location found and editable above. Your manual header is unchanged; edit or regenerate it to include the location.':mode==='continue'&&!$('body').value.startsWith(makeStamp())?'Location found and editable above. Use Refresh update stamp to insert it in your continuation.':'Location found. You can edit or replace these coordinates above.','locationStatus');
+   const status=mode==='new'&&headerEdited?'Location found and editable above. Your manual header is unchanged; edit or regenerate it to include the location.':mode==='continue'&&!$('body').value.startsWith(makeStamp())?'Location found and editable above. Use Refresh update stamp to insert it in your continuation.':'Location found. You can edit or replace these coordinates above.';
+   say(status+accuracyDescription(p.coords),'locationStatus');
   }catch(e){say(e.message,'locationStatus')}
- },()=>{if(active())say('Location unavailable or permission denied. Enter a place manually.','locationStatus')},{timeout:10000,maximumAge:0});
+ },failure:message=>{if(active())say(message,'locationStatus')}});
 };
 function rememberCaret(){if(document.activeElement===$('body'))caret=$('body').selectionStart??caret}
 $('body').addEventListener('input',()=>{markEntryDirty();rememberCaret()});for(const ev of ['click','keyup','select','pointerup','touchend'])$('body').addEventListener(ev,rememberCaret);document.addEventListener('selectionchange',rememberCaret);
@@ -208,6 +215,7 @@ async function finishSave(updated,data,keep=false){
  checkpointData=null;show('editor',false);show('journal',true);refresh();
 }
 const saveDraft=guarded(async(keep=false)=>{
+ cancelLocationRequest();if($('locationStatus').textContent.startsWith('Finding'))say('Location request stopped for saving. Tap Use current location to retry.','locationStatus');
  say('Checking entry…','editStatus');
  const data=draftData();
  if(pendingData&&await draftFingerprint(data)!==await draftFingerprint(pendingData))throw Error('The previous save is unresolved. Review the latest journal before changing this draft or retry with its original wording.');
@@ -245,7 +253,7 @@ $('reauth').onclick=guarded(async()=>{
  if(!confirm('Have you saved the recovery file? Continue to Dropbox authorization?'))return;
  const url=await beginDropbox({clientId:$('appkey').value.trim(),redirectUri:callback});dirty=false;location.assign(url);
 });
-$('cancel').onclick=()=>{if(dirty&&!confirm('Discard unsaved changes? Previously saved progress will remain in the journal.'))return;const hadCheckpoint=!!checkpointData;dirty=false;pendingData=null;checkpointData=null;show('editor',false);show('journal',true);refresh();say(attempted?'Draft closed. An earlier save attempt was not verified; reopen and inspect the journal.':hadCheckpoint?'Editing closed. Previously saved progress remains.':'Entry canceled. Journal unchanged.')};
+$('cancel').onclick=()=>{if(dirty&&!confirm('Discard unsaved changes? Previously saved progress will remain in the journal.'))return;const hadCheckpoint=!!checkpointData;cancelLocationRequest();dirty=false;pendingData=null;checkpointData=null;show('editor',false);show('journal',true);refresh();say(attempted?'Draft closed. An earlier save attempt was not verified; reopen and inspect the journal.':hadCheckpoint?'Editing closed. Previously saved progress remains.':'Entry canceled. Journal unchanged.')};
 $('close').onclick=()=>{if(kind==='file'&&!$('exports').hidden&&!confirm('Close? Make sure you downloaded the updated journal.'))return;record=store=originalBytes=null;dirty=false;$('year').value=new Date().getFullYear();$('yearEnd').open=false;show('journal',false);show('exports',false);show('setup',true);$('connection').textContent=session?'Dropbox connected':'Not connected';say('Journal closed.')};
 $('formatted').onclick=()=>{show('read',true);show('markdown',false);$('formatted').setAttribute('aria-pressed','true');$('raw').setAttribute('aria-pressed','false')};
 $('raw').onclick=()=>{show('read',false);show('markdown',true);$('formatted').setAttribute('aria-pressed','false');$('raw').setAttribute('aria-pressed','true')};
