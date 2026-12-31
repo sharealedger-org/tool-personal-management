@@ -27,3 +27,16 @@ test('reference markup provides one accessible independently scrollable nonedita
  const html=readFileSync(new URL('../web/index.html',import.meta.url),'utf8'),css=readFileSync(new URL('../web/styles.css',import.meta.url),'utf8'),app=readFileSync(new URL('../web/app.mjs',import.meta.url),'utf8');
  assert.equal((html.match(/id="read"/g)||[]).length,1);assert.match(html,/id="referenceScroll" role="region" aria-labelledby="referenceTitle" tabindex="0"/);assert.doesNotMatch(html,/contenteditable/i);assert.match(css,/#referenceScroll\{[^}]*height:[^}]*overflow:auto/);assert.match(app,/reference\.open\(\$\('entryReferenceSlot'\)\)/);assert.match(app,/reference\.open\(\$\('fullReferenceSlot'\)\)/);assert.match(app,/function refresh\(\)\{reference\.restore\(\);render\(record\.text\)/);
 });
+test('heading controls follow the writing textarea and all actions precede the final journal pane',()=>{
+ const html=readFileSync(new URL('../web/index.html',import.meta.url),'utf8');
+ const full=html.slice(html.indexOf('<section id="fullEditor"'),html.indexOf('<section id="editor"'));
+ const entry=html.slice(html.indexOf('<section id="editor"'),html.indexOf('</main>'));
+ const inOrder=(markup,ids)=>{let previous=-1;for(const id of ids){const at=markup.indexOf(`id="${id}"`);assert.ok(at>previous,`${id} should follow the preceding control`);previous=at;}};
+ inOrder(full,['fullBody','fullH2','fullH3','fullSaveBottom','fullDownload','fullReferenceSlot']);
+ inOrder(entry,['body','bodyH2','bodyH3','save','cancel','downloadDraft','reviewLatest','reauth','adopt','hideReview','latest','entryReferenceSlot']);
+ assert.match(full,/<div id="fullReferenceSlot"><\/div>\s*<\/section>\s*$/);
+ assert.match(entry,/<div id="entryReferenceSlot">[\s\S]*?<\/section><\/div>\s*<\/section>\s*$/);
+ assert.ok(html.indexOf('id="exports"')<html.indexOf('id="fullEditor"'));
+ assert.match(html,/<\/textarea><\/label>\s*<div class="actions headingTools"><button id="bodyH2"/);
+ assert.match(html,/<\/textarea><\/label>\s*<div class="actions headingTools"><button id="fullH2"/);
+});

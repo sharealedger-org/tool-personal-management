@@ -70,3 +70,5 @@ The preferred workflow is separate from Safari. Modify the existing iOS Share Sh
 
 ### Read-only journal reference while editing
 The current saved annual journal is visible in a separately scrollable, formatted pane below the writing and save controls. It is available in new entries, continuations, full-journal edits and scoped entry review. It begins at the top of the already opened journal and contains saved wording, not the unsaved draft. The pane borrows the ordinary read-only article instead of duplicating the annual journal DOM, requires no extra storage fetch, and returns it to the normal reader when the editor closes, preserving the selected Read/Markdown mode. It updates if the owner explicitly adopts a newer reviewed storage revision; it never changes or saves the draft.
+
+The heading buttons sit immediately below the writing textarea. Save, cancel, recovery, verification and local-file export controls remain above the reference, which is always the last editor section. An explicitly opened revision review also places both actions before its independently scrollable saved text.
