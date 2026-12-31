@@ -1,4 +1,4 @@
-import {checkYear,JournalError,assertJournalWritable,assertNoClosureMarker} from './core.mjs?v=20261230-closure1';
+import {checkYear,JournalError,assertJournalWritable,assertNoClosureMarker} from './core.mjs?v=20261230-progress1';
 
 export const editorText=original=>original.replace(/\r\n?/g,'\n');
 export function editedText(original,draft){

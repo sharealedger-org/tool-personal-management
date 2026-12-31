@@ -56,10 +56,13 @@ function customHeader(text,formatted,author){
   throw new JournalError("The edited header must keep the selected entry date, authorship table and human author. Adjust the fields or regenerate the header.");
  return value;
 }
+export function validateAuthor(author){
+ if(typeof author!=="string"||!author.trim()||author.length>120||/[\x00-\x1f\x7f|<>\\]/.test(author))throw new JournalError("Supply the authenticated author's display name.");
+ return author.trim();
+}
 export function validateEntry(data) {
  const year=checkYear(data.year);
- if(typeof data.author!=="string"||!data.author.trim()||data.author.length>120||/[\x00-\x1f\x7f|<>\\]/.test(data.author))throw new JournalError("Supply the authenticated author's display name.");
- const author=data.author.trim().replace(/[\`*_\[\]~#]/g,"\\$&");
+ const author=validateAuthor(data.author).replace(/[\`*_\[\]~#]/g,"\\$&");
  if(data.mode!==undefined&&!["new","continue"].includes(data.mode))throw new JournalError("Choose New entry or Continue current entry.");
  if(typeof data.rev!=="string"||!data.rev.trim()||data.rev.length>256||/[\x00-\x1f\x7f]/.test(data.rev))throw new JournalError("Open the journal again to obtain its current revision.");
  if(typeof data.date!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(data.date)||!data.date.startsWith(year+"-"))throw new JournalError("The entry date must belong to the selected journal year.");
@@ -176,27 +179,63 @@ export function insertContinuation(original,v){
  const current=describeCurrentEntry(original,v.year),material=continuationPreview(v,current),nl=original.includes("\r\n")?"\r\n":"\n";
  return original.slice(0,current.at)+nl+nl+material.replaceAll("\n",nl)+original.slice(current.at);
 }
-export async function saveEntry({read,backup,write,verify},data){
+async function installmentPayload(data){
  const v=validateEntry(data);
- const current=await read(v.year);
  let marker;
  if(data.installmentId!==undefined){
   marker=installmentMarker(data.installmentId,await draftFingerprint(data));
-  const prefix="<!-- journal-studio:installment "+data.installmentId.toLowerCase()+" ";
-  if(current.text.includes(prefix)){
-   if(!current.text.includes(marker))throw new JournalError("An earlier version of this draft is already saved. Review the journal before creating another installment.",409);
-   return {rev:current.rev,text:current.text,record:current,bytes:current.bytes?.length??new TextEncoder().encode(current.text).length,alreadySaved:true,currentEntry:describeCurrentEntry(current.text,v.year)};
-  }
-  if(v.body.includes("<!-- journal-studio:installment "))throw new JournalError("Installment markers are managed by the editor.");
+  if(v.entry.includes("<!-- journal-studio:installment "))throw new JournalError("Installment markers are managed by the editor.");
   v.body+="\n\n"+marker;
   v.entry=v.entry.trimEnd()+"\n\n"+marker+"\n";
  }
+ return {v,marker};
+}
+// The only editable checkpoint is the exact, most recent block created by this
+// writing session. Refuse a changed, moved, certified or superseded installment.
+function exactCheckpointBlock(text,v,marker){
+ const nl=text.includes("\r\n")?"\r\n":"\n";
+ const block=(v.mode==="new"?v.entry.trimEnd():v.body).replaceAll("\n",nl);
+ const index=text.indexOf(marker),end=index+marker.length,at=end-block.length;
+ if(index<0||index!==text.lastIndexOf(marker)||at<0||text.slice(at,end)!==block)
+  throw new JournalError("The saved installment has changed, moved, been certified, or is no longer the latest. Keep your recovery file and review the journal manually.",409);
+ return {at,end,nl};
+}
+async function locateCheckpoint(text,previous){
+ assertJournalWritable(text);
+ const {v,marker}=await installmentPayload(previous);
+ if(!marker||v.mode==="continue"&&!v.editableContinuation)throw new JournalError("The saved writing checkpoint is not eligible for an in-place update.",409);
+ const {at,end,nl}=exactCheckpointBlock(text,v,marker),current=describeCurrentEntry(text,v.year);
+ if(!current.canContinue||current.date!==v.date||at<current.start||end!==current.at||v.mode==="new"&&at!==current.start)
+  throw new JournalError("The saved installment has changed, moved, been certified, or is no longer the latest. Keep your recovery file and review the journal manually.",409);
+ return {at,end,nl};
+}
+export async function assertSavedInstallment(text,data){
+ const {v,marker}=await installmentPayload(data);
+ if(!marker||v.mode==="continue"&&!v.editableContinuation)throw new JournalError("The saved writing installment cannot be verified.",409);
+ exactCheckpointBlock(text,v,marker);
+}
+export async function assertCheckpointEditable(text,previous){await locateCheckpoint(text,previous);}
+export async function saveEntry({read,backup,write,verify},data,previous=null){
+ const {v,marker}=await installmentPayload(data);
+ if(previous&&(data.installmentId!==previous.installmentId||data.year!==previous.year||data.date!==previous.date||data.mode!==previous.mode||data.author!==previous.author))
+  throw new JournalError("Keep the saved installment's date, author and identity unchanged while writing.");
+ const current=await read(v.year);
+ const alreadySaved=()=>({rev:current.rev,text:current.text,record:current,bytes:current.bytes?.length??new TextEncoder().encode(current.text).length,alreadySaved:true,currentEntry:describeCurrentEntry(current.text,v.year)});
+ if(marker&&current.text.includes(marker)){if(v.mode==="new"||v.editableContinuation)exactCheckpointBlock(current.text,v,marker);return alreadySaved();}
  assertJournalWritable(current.text);
+ if(!previous&&marker&&current.text.includes("<!-- journal-studio:installment "+data.installmentId.toLowerCase()+" "))throw new JournalError("An earlier version of this draft is already saved. Review the journal before creating another installment.",409);
  if(current.rev!==v.rev)throw new JournalError("Storage revision changed since opening. Refresh and review the file before saving.",409);
- const next=v.mode==="continue"?insertContinuation(current.text,v):insertEntry(current.text,v);
+ let next;
+ if(previous){
+  const {at,end,nl}=await locateCheckpoint(current.text,previous);
+  const block=(v.mode==="new"?v.entry.trimEnd():v.body).replaceAll("\n",nl);
+  next=current.text.slice(0,at)+block+current.text.slice(end);
+ }else{
+  next=v.mode==="continue"?insertContinuation(current.text,v):insertEntry(current.text,v);
+ }
  const backupName=await backup(v.year,current.bytes??new TextEncoder().encode(current.text));
  const result=await write(v.year,new TextEncoder().encode(next),current.rev);
  const checked=await verify(v.year);
  if(checked.rev!==result.rev||checked.text!==next)throw new JournalError("Storage provider reported a write, but verification did not match. Inspect the current journal before another save; backup: "+backupName,409);
- return {rev:checked.rev,text:checked.text,record:checked,bytes:checked.bytes?.length??new TextEncoder().encode(next).length,backup:backupName,currentEntry:describeCurrentEntry(checked.text,v.year)}
+ return {rev:checked.rev,text:checked.text,record:checked,bytes:checked.bytes?.length??new TextEncoder().encode(checked.text).length,backup:backupName,currentEntry:describeCurrentEntry(checked.text,v.year)}
 }

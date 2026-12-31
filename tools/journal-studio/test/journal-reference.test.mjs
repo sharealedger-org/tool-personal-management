@@ -33,7 +33,7 @@ test('heading controls follow the writing textarea and all actions precede the f
  const entry=html.slice(html.indexOf('<section id="editor"'),html.indexOf('</main>'));
  const inOrder=(markup,ids)=>{let previous=-1;for(const id of ids){const at=markup.indexOf(`id="${id}"`);assert.ok(at>previous,`${id} should follow the preceding control`);previous=at;}};
  inOrder(full,['fullBody','fullH2','fullH3','fullSaveBottom','fullDownload','fullReferenceSlot']);
- inOrder(entry,['body','bodyH2','bodyH3','save','cancel','downloadDraft','reviewLatest','reauth','adopt','hideReview','latest','entryReferenceSlot']);
+ inOrder(entry,['body','bodyH2','bodyH3','saveProgress','save','downloadDraft','cancel','reviewLatest','reauth','adopt','hideReview','latest','entryReferenceSlot']);
  assert.match(full,/<div id="fullReferenceSlot"><\/div>\s*<\/section>\s*$/);
  assert.match(entry,/<div id="entryReferenceSlot">[\s\S]*?<\/section><\/div>\s*<\/section>\s*$/);
  assert.ok(html.indexOf('id="exports"')<html.indexOf('id="fullEditor"'));
