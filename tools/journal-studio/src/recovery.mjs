@@ -28,7 +28,7 @@ export function encodeRecovery({kind,folder='',baseHash,data,attempted=false,wor
 }
 export function parseRecovery(text){
  if(typeof text!=='string'||text.length>2000000)throw Error('Recovery file is too large.');
- let r;try{r=JSON.parse(text)}catch{throw Error('This is not a Journal Studio recovery file.')}
+ let r;try{r=JSON.parse(text)}catch{throw Error('This is not a Daybook Studio recovery file.')}
  if(r?.format!=='journal-studio-recovery-v1')throw Error('Unsupported recovery format.');
  // Round trip through the allowlist; never trust extra fields or markup.
  const normalized=JSON.parse(encodeRecovery({kind:r.kind,folder:r.folder,baseHash:r.baseHash,attempted:r.attempted,data:r.draft,working:r.working,checkpoint:r.checkpoint}));

@@ -1,4 +1,4 @@
-# Journal Studio — iMessage author enrichment pilot
+# Daybook Studio — iMessage author enrichment pilot
 
 ## Purpose
 

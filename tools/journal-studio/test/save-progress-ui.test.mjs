@@ -73,5 +73,12 @@ test('sample writer: recovery while busy, repeated in-place progress, restore, s
   assert.equal($('journal').hidden,false);assert.match($('markdown').textContent,/Unfinished fictional revision/);
   assert.doesNotMatch($('markdown').textContent,/Updated fictional wording/);
   assert.equal(($('markdown').textContent.match(/journal-studio:installment/g)||[]).length,1);
+  // Local imports and exports follow the selected record year, not the current year.
+  $('close').onclick();$('author').value='Example';
+  const opened=new TextEncoder().encode('# Daybook 2027\n');
+  $('file').files=[{name:'Daybook-2027.md',arrayBuffer:async()=>opened.buffer}];await $('file').onchange();
+  assert.equal($('annualTitle').textContent,'Daybook 2027');assert.equal($('year').value,'2027');
+  $('updatedDownload').onclick();assert.equal(downloads.at(-1).filename,'Daybook-2027.md');
+  $('backupDownload').onclick();assert.equal(downloads.at(-1).filename,'Daybook-2027.original-backup.md');
  }finally{globalThis.setTimeout=originalTimer;URL.createObjectURL=originalCreate;URL.revokeObjectURL=originalRevoke}
 });

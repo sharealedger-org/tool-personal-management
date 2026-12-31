@@ -11,7 +11,7 @@ function mock(){
  async function fetcher(url,opts){
   assert.equal(opts.headers.Authorization,'Bearer test-token');assert.equal(opts.redirect,'error');
   const a=JSON.parse(opts.headers['Dropbox-API-Arg']);calls.push(a);const existing=files.get(a.path);
-  if(url.endsWith('/download'))return existing?new Response(existing.bytes,{headers:{'Dropbox-API-Result':JSON.stringify({rev:existing.rev})}}):new Response('',{status:409});
+  if(url.endsWith('/download'))return existing?new Response(existing.bytes,{headers:{'Dropbox-API-Result':JSON.stringify({rev:existing.rev})}}):Response.json({error:{'.tag':'path',path:{'.tag':'not_found'}}},{status:409});
   if(a.mode==='add'&&existing||a.mode?.['.tag']==='update'&&existing?.rev!==a.mode.update)return new Response('',{status:409});
   const rev='r'+(++n);files.set(a.path,{rev,bytes:opts.body.slice()});return Response.json({rev});
  }
@@ -41,7 +41,8 @@ test('create annual journal is add-only and verified, not overwrite',async()=>{
  const m=mock();
  await assert.rejects(m.store.create('2026'),/conflict/);
  assert.deepEqual(m.files.get('/Journal-2026.md').bytes,m.initial);
- const created=await m.store.create('2027');assert.equal(created.text,'# Journal 2027\n');
+ const created=await m.store.create('2027');assert.equal(created.text,'# Daybook 2027\n');assert.ok(m.files.has('/Daybook-2027.md'));assert.ok(!m.files.has('/Journal-2027.md'));
+ await assert.rejects(m.store.create('2027'),/conflict/);
 });
 
 test('workspace namespace directs all journal and backup requests to the chosen namespace',async()=>{
@@ -76,4 +77,22 @@ test('private recovery preserves pending insertion and AI fields but not extra t
  const {encodeRecovery,parseRecovery}=await import('../src/recovery.mjs');
  const r=parseRecovery(encodeRecovery({kind:'dropbox',folder:'/Journal',baseHash:'a'.repeat(64),data:{...entry,mode:'new',installmentId:'11111111-1111-4111-8111-111111111111'},working:{brief:'A note',source:'A quote',scripture:'Moroni 7:45',caret:22,quote:true,token:'secret'}}));
  assert.equal(r.working.brief,'A note');assert.equal(r.working.source,'A quote');assert.equal(r.working.caret,22);assert.equal(r.working.token,undefined);
+});
+
+
+test('2027 daybook uses its canonical path for entry saves, backups and verification without touching 2026',async()=>{
+ const m=mock(),created=await m.store.create('2027');
+ const saved=await saveEntry(m.store,{...entry,year:'2027',date:'2027-01-01',rev:created.rev});
+ assert.match(saved.text,/^# Daybook 2027\n/);assert.match(saved.text,/fictional entry/);
+ assert.match(saved.backup,/^\/Daybook-2027\.backup-/);
+ assert.deepEqual(m.files.get(saved.backup).bytes,created.bytes);
+ assert.deepEqual(m.files.get('/Journal-2026.md').bytes,m.initial);
+ assert.equal((await m.store.read('2027')).text,saved.text);
+});
+test('refuse a duplicate annual daybook if a legacy same-year journal exists or absence cannot be confirmed',async()=>{
+ const m=mock();m.files.set('/Journal-2027.md',{rev:'legacy',bytes:enc.encode('# Journal 2027\n')});
+ await assert.rejects(m.store.create('2027'),/Journal-2027.md already exists/);
+ assert.equal(m.files.size,2);assert.equal(m.calls.length,1);
+ const uncertain=dropboxStore({token:'test-token',fetcher:async(url)=>{assert.match(url,/download$/);return new Response('',{status:409})}});
+ await assert.rejects(uncertain.create('2027'),/conflict/);
 });

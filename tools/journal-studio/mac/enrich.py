@@ -153,7 +153,7 @@ def list_markers(journal):
             if not current or current[0]!=cid: raise CaptureError('Mismatched capture markers; inspect source manually.')
             raw=journal[current[1]:m.start()].strip('\r\n')
             lines=raw.splitlines()
-            # Journal Studio places the author's introduction outside the block.
+            # Daybook Studio places the author's introduction outside the block.
             if lines and all(x.startswith('>') for x in lines):
                 raw='\n'.join(x[2:] if x.startswith('> ') else x[1:] for x in lines)
             markers.append({'capture_id':cid,'text':raw})
