@@ -28,7 +28,7 @@ test('recovery explicitly excludes credentials and entire original journal',asyn
  assert.ok(!r.includes('secret!'));assert.ok(!r.includes(initial));const parsed=parseRecovery(r);assert.equal(parsed.draft.body,data.body);assert.equal(parsed.attempted,true);assert.equal(parsed.baseHash,baseHash);
  assert.equal(await draftFingerprint(data),await draftFingerprint({...data,rev:'different'}));
  assert.notEqual(await draftFingerprint(data),await draftFingerprint({...data,body:'Different'}));
- assert.throws(()=>parseRecovery('invalid'),/not a Journal Studio/);
+ assert.throws(()=>parseRecovery('invalid'),/not a Daybook Studio/);
 });
 import {newCaptureId,makeCapture,parseCapture,captureWording,captureFromFragment} from '../src/capture.mjs';
 test('capture fragment is local, original text and user-supplied metadata remain intact',()=>{
