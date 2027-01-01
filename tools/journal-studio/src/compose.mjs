@@ -1,5 +1,5 @@
 // Pure helpers used by the live composer, never a storage write.
-export function sourceMaterial({wording,intro="",includeIntro=false,quote=true,captureId=null}){
+export function sourceMaterial({wording,intro="",includeIntro=false,quote=true,captureId=null,captureMetadata=""}){
  if(typeof wording!=="string"||!wording.trim())throw Error("Enter the material you want to insert.");
  let text=wording.replace(/\r\n?/g,"\n").trim();
  const prefix=includeIntro?String(intro).trim():"";
@@ -10,7 +10,11 @@ export function sourceMaterial({wording,intro="",includeIntro=false,quote=true,c
  // Mark just the inserted source, not the author's introduction. The source
  // stays legible if the original inbox record is later removed.
  if(captureId!==null){if(typeof captureId!=="string"||!/^[A-Za-z0-9_-]{24}$/.test(captureId))throw Error("Invalid capture reference.");text="<!-- journal-studio:capture "+captureId+" begin -->\n\n"+text+"\n\n<!-- journal-studio:capture "+captureId+" end -->";}
- return (prefix?prefix+"\n\n":"")+text;
+ // Quote supplied metadata outside the recoverable source span. It is not message wording.
+ const metadata=String(captureMetadata).trim().replace(/\r\n?/g,"\n");
+ if(metadata && !captureId)throw Error("Metadata requires a capture reference.");
+ const context=metadata?metadata.split("\n").map(line=>"> "+line).join("\n"):"";
+ return [prefix,context,text].filter(Boolean).join("\n\n");
 }
 export function resolveWritingPoint(text,caret){
  let pos=Math.max(0,Math.min(text.length,Number.isFinite(caret)?caret:text.length));

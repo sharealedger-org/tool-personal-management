@@ -1,10 +1,10 @@
 # Sharealedger Personal Management Tools
 
-Open-source tools for individuals to maintain and understand their own records, independent of AI engines, storage services, and application hosts. Journal Studio is the first tool. Keep additional related tools in this repository where they can share infrastructure rather than creating a repository for each application.
+Open-source tools for individuals to maintain and understand their own records, independent of AI engines, storage services, and application hosts. Daybook Studio (formerly Journal Studio) is the first tool. Keep additional related tools in this repository where they can share infrastructure rather than creating a repository for each application.
 
 ## Current tool
 
-- [Journal Studio](tools/journal-studio/README.md) — portable journal core and in-memory reference adapter. New entries, continuations, source insertion, backups, conditional writes, and optional AI-draft handoff. This is pre-release reference code, not a complete or hosted application.
+- [Daybook Studio](tools/journal-studio/README.md) — browser-only pilot with sample, local Markdown file and optional Dropbox storage modes; no server required. Live Dropbox integration is not yet verified.
 
 ## Specifications and governance
 
@@ -16,7 +16,7 @@ The conceptual-model repository owns specifications and conceptual contracts. Th
 
 ## Getting started
 
-Node.js 20 or later, no external dependencies for the reference extraction:
+Node.js 20 or later, no external dependencies for tests:
 
 ```sh
 node --test tools/journal-studio/test/*.mjs
